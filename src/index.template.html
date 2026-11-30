@@ -4,6 +4,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="/*CSP*/">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0d1216">
 <meta name="color-scheme" content="dark">
@@ -49,7 +50,7 @@
   <button type="button" id="iClose" class="icon-btn close" aria-label="Close spot details">&times;</button>
   <div id="iElev" class="big">&hellip;</div>
   <div id="iFacts" class="facts"></div>
-  <div id="iCoords" class="coords"></div>
+  <button type="button" id="iCoords" class="coords" title="Copy coordinates"></button>
   <div class="actions">
     <button type="button" id="iMatch" class="btn primary">Highlight &plusmn;250 ft</button>
     <button type="button" id="iShare" class="btn">Share spot</button>
@@ -110,13 +111,14 @@
       <summary>Data and credits</summary>
       <p>Elevation: <a href="https://registry.opendata.aws/terrain-tiles/" target="_blank" rel="noopener">Terrain Tiles on AWS</a> (USGS 3DEP in the US; SRTM and other sources elsewhere). Base maps: USGS The National Map; &copy; OpenStreetMap contributors, &copy; CARTO. Place search: OpenStreetMap Nominatim.</p>
       <p>Elevation and slope are estimates from public terrain data, not a survey. No accounts and no tracking: your settings stay in this browser.</p>
-      <p>Altitude Estate v1 &middot; PorterTech &middot; <a href="https://github.com/PorterTechnologies/AltitudeEstate" target="_blank" rel="noopener">Source code</a> (AGPL-3.0)</p>
+      <p>Altitude Estate v1.1 &middot; PorterTech &middot; <a href="https://github.com/PorterTechnologies/AltitudeEstate" target="_blank" rel="noopener">Source code</a> (AGPL-3.0)</p>
     </details>
   </div>
 </section>
 
 <div id="toast" class="toast" role="status" hidden></div>
 <script>/*LEAFLET_JS*/</script>
-<script>/*APP_JS*/</script>
+<script>/*CORE_JS*/
+/*APP_JS*/</script>
 </body>
 </html>

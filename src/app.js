@@ -11,46 +11,14 @@
     homeZoom: 7
   }, window.AE_CONFIG || {});
 
-  const FT = 3.28084;            // feet per meter
-  const ZMAX = 7000;             // top of the slider and zone scale, in feet
-  const STORE = 'altitude-estate:v1';
+  const C = window.AECore;
+  const { ZMAX, STORE, SW, PRESETS, SLOPES, ZW, fmt, hex } = C;
   const $ = (id) => document.getElementById(id);
-  const fmt = (n) => Math.round(n).toLocaleString('en-US');
-  const hex = (c) => '#' + c.map((v) => v.toString(16).padStart(2, '0')).join('');
-
-  const SW = { magenta: [255, 79, 184], cyan: [34, 211, 238], gold: [255, 206, 61] };
-  // Hypsometric tints, ft -> rgb: valley green, foothill olive, sand, tan, brown, mauve, snow.
-  const RAMP = [[0, [46, 125, 80]], [1000, [84, 158, 78]], [2000, [163, 199, 92]], [3000, [229, 212, 124]],
-    [4000, [222, 160, 84]], [5000, [189, 110, 64]], [6000, [152, 98, 108]], [7000, [238, 238, 242]]];
-  const PRESETS = [[0, 1000, 'Under 1k'], [1000, 2000, '1–2k'], [2000, 3000, '2–3k'], [3000, 4000, '3–4k'], [4000, 7000, '4k+']];
-  const SLOPES = [[0, 'Any'], [30, '≤ 30%'], [20, '≤ 20%'], [15, '≤ 15%'], [10, '≤ 10%'], [5, '≤ 5%']];
-  const ZW = [250, 500, 1000];
-  const DIRS = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
-  const DEF = { mode: 'range', lo: 1800, hi: 3000, color: 'magenta', zoneW: 500, zonesOff: [], slope: 0,
-    strength: 55, base: 'relief', labels: true, hl: true, view: null };
 
   /* ---------- settings: remembered in this browser only ---------- */
-  function num(v, lo, hi, d) { v = Number(v); return Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d; }
-  let firstRun = false;
-  const S = (() => {
-    let s = null;
-    try { s = JSON.parse(localStorage.getItem(STORE) || 'null'); } catch (e) { s = null; }
-    if (!s || typeof s !== 'object') { firstRun = true; s = {}; }
-    s = Object.assign({}, DEF, s);
-    if (!SW[s.color]) s.color = DEF.color;
-    if (!ZW.includes(s.zoneW)) s.zoneW = DEF.zoneW;
-    if (!Array.isArray(s.zonesOff)) s.zonesOff = [];
-    if (s.mode !== 'range' && s.mode !== 'zones') s.mode = DEF.mode;
-    if (!['relief', 'topo', 'sat'].includes(s.base)) s.base = DEF.base;
-    s.lo = num(s.lo, 0, 29000, DEF.lo);
-    s.hi = num(s.hi, 50, 29050, DEF.hi);
-    if (s.hi <= s.lo) s.hi = s.lo + 50;
-    if (!SLOPES.some(([v]) => v === s.slope)) s.slope = 0;
-    s.strength = num(s.strength, 20, 90, DEF.strength);
-    s.hl = s.hl !== false;
-    s.labels = s.labels !== false;
-    return s;
-  })();
+  let stored = null;
+  try { stored = JSON.parse(localStorage.getItem(STORE) || 'null'); } catch (e) { stored = null; }
+  const { s: S, firstRun } = C.sanitize(stored);
   let saveT = 0;
   function save() {
     clearTimeout(saveT);
@@ -58,63 +26,9 @@
   }
 
   /* ---------- colour classes: settings -> lookup table of packed RGBA per (class, hillshade) ---------- */
-  function rampAt(ft) {
-    if (ft <= RAMP[0][0]) return RAMP[0][1].slice();
-    for (let k = 1; k < RAMP.length; k++) {
-      if (ft <= RAMP[k][0]) {
-        const [a, ca] = RAMP[k - 1], [b, cb] = RAMP[k], t = (ft - a) / (b - a);
-        return ca.map((v, j) => Math.round(v + (cb[j] - v) * t));
-      }
-    }
-    return RAMP[RAMP.length - 1][1].slice();
-  }
-  function zoneList() {
-    const w = S.zoneW, n = Math.ceil(ZMAX / w), out = [];
-    for (let i = 0; i <= n; i++) out.push({ i, lo: i * w, hi: i < n ? (i + 1) * w : Infinity, rgb: rampAt(i < n ? i * w + w / 2 : ZMAX) });
-    return out;
-  }
-
-  let LUT = new Uint32Array(64 * 256);
-  function pack(r, g, b, a) {
-    return ((Math.round(a * 255) << 24) | (Math.round(b) << 16) | (Math.round(g) << 8) | Math.round(r)) >>> 0;
-  }
-  // Classes. Range: 0 none, 1 in range, 2 in range but too steep, 3 outside.
-  // Zones: 1 + 2*zone (+1 when too steep).
-  function buildLUT() {
-    const A = S.strength / 100, relief = S.base === 'relief', cls = [[0, 0, 0, 0]];
-    if (S.hl && S.mode === 'range') {
-      const c = SW[S.color];
-      cls[1] = [c[0], c[1], c[2], A];
-      cls[2] = [c[0], c[1], c[2], A * 0.22];
-      cls[3] = [6, 9, 12, A * 0.72];
-    } else if (S.hl) {
-      const Z = zoneList(), off = new Set(S.zonesOff);
-      const anyOff = Z.some((z) => off.has(z.i)), allOff = Z.every((z) => off.has(z.i));
-      const dim = anyOff && !allOff ? [6, 9, 12, A * 0.6] : [0, 0, 0, 0];
-      for (const z of Z) {
-        const on = !off.has(z.i);
-        cls[1 + 2 * z.i] = on ? [z.rgb[0], z.rgb[1], z.rgb[2], A] : dim;
-        cls[2 + 2 * z.i] = on ? [z.rgb[0], z.rgb[1], z.rgb[2], A * 0.22] : dim;
-      }
-    }
-    if (LUT.length < cls.length * 256) LUT = new Uint32Array(cls.length * 256);
-    for (let k = 0; k < cls.length; k++) {
-      const h = cls[k] || cls[0], ha = h[3];
-      for (let s = 0; s < 256; s++) {
-        // Moonlit hillshade: light slopes add white, shadowed slopes add black. Flat ground (0.707) adds nothing.
-        let bc = 0, ba = 0;
-        if (relief) {
-          const v = s / 255;
-          if (v >= 0.7071) { bc = 255; ba = Math.min(1, (v - 0.7071) / 0.2929) * 0.5; }
-          else { ba = Math.min(1, (0.7071 - v) / 0.7071) * 0.62; }
-        }
-        const oa = ha + ba * (1 - ha);
-        if (oa <= 0) { LUT[(k << 8) | s] = 0; continue; }
-        const w = ba * (1 - ha);
-        LUT[(k << 8) | s] = pack((h[0] * ha + bc * w) / oa, (h[1] * ha + bc * w) / oa, (h[2] * ha + bc * w) / oa, oa);
-      }
-    }
-  }
+  let LUT = C.buildLUT(S, null);
+  function buildLUT() { LUT = C.buildLUT(S, LUT); }
+  const zoneList = () => C.zoneList(S.zoneW);
 
   /* ---------- elevation tiles: fetch, decode (terrarium), derive slope + hillshade ---------- */
   const cache = new Map();
@@ -142,7 +56,7 @@
       const res = await fetch(url, { mode: 'cors', credentials: 'omit' });
       if (!res.ok) throw new Error('HTTP ' + res.status);
       const px = await decodePng(await res.blob());
-      const d = derive(px, z, y);
+      const d = C.derive(px, z, y);
       okCount++;
       return d;
     } catch (err) {
@@ -178,56 +92,11 @@
     return sctx.getImageData(0, 0, 256, 256).data;
   }
 
-  function tileLat(ty, z) {
-    const n = Math.PI - 2 * Math.PI * ty / Math.pow(2, z);
-    return Math.atan(Math.sinh(n)) * 180 / Math.PI;
-  }
-
-  // Horn's 3x3 gradient. gx = dz/d(east), gy = dz/d(south), both in metres per metre.
-  function derive(px, z, ty) {
-    const N = 65536, elev = new Float32Array(N), slope = new Uint8Array(N), shade = new Uint8Array(N);
-    for (let i = 0, j = 0; i < N; i++, j += 4) elev[i] = px[j] * 256 + px[j + 1] + px[j + 2] / 256 - 32768;
-    const res = 40075016.686 * Math.cos(tileLat(ty + 0.5, z) * Math.PI / 180) / (256 * Math.pow(2, z));
-    const ex = Math.min(8, Math.max(1, Math.pow(1.4, 12 - z)));   // exaggerate relief when zoomed out
-    for (let r = 0; r < 256; r++) {
-      const r0 = r > 0 ? r - 1 : 0, r2 = r < 255 ? r + 1 : 255, dy = (r2 - r0) * 4 * res;
-      const o0 = r0 * 256, o1 = r * 256, o2 = r2 * 256;
-      for (let c = 0; c < 256; c++) {
-        const c0 = c > 0 ? c - 1 : 0, c2 = c < 255 ? c + 1 : 255, dx = (c2 - c0) * 4 * res;
-        const a = elev[o0 + c0], b = elev[o0 + c], cc = elev[o0 + c2], d = elev[o1 + c0], f = elev[o1 + c2];
-        const g = elev[o2 + c0], h = elev[o2 + c], k = elev[o2 + c2];
-        const gx = (cc + 2 * f + k - a - 2 * d - g) / dx;
-        const gy = (g + 2 * h + k - a - 2 * b - cc) / dy;
-        const sp = Math.sqrt(gx * gx + gy * gy) * 100;
-        slope[o1 + c] = sp > 255 ? 255 : sp;
-        const sx = gx * ex, sy = gy * ex;
-        const lit = (0.5 * sx + 0.5 * sy + 0.70711) / Math.sqrt(sx * sx + sy * sy + 1);   // sun from NW, 45° up
-        shade[o1 + c] = lit <= 0 ? 0 : (lit >= 1 ? 255 : lit * 255);
-      }
-    }
-    return { elev, slope, shade, z, res };
-  }
-
-  function gradAt(E, r, c, res) {
-    const r0 = r > 0 ? r - 1 : 0, r2 = r < 255 ? r + 1 : 255, c0 = c > 0 ? c - 1 : 0, c2 = c < 255 ? c + 1 : 255;
-    const o0 = r0 * 256, o1 = r * 256, o2 = r2 * 256, dx = (c2 - c0) * 4 * res, dy = (r2 - r0) * 4 * res;
-    const gx = (E[o0 + c2] + 2 * E[o1 + c2] + E[o2 + c2] - E[o0 + c0] - 2 * E[o1 + c0] - E[o2 + c0]) / dx;
-    const gy = (E[o2 + c0] + 2 * E[o2 + c] + E[o2 + c2] - E[o0 + c0] - 2 * E[o0 + c] - E[o0 + c2]) / dy;
-    return [gx, gy];
-  }
-
   // Point readout always uses the most detailed tiles, whatever the map zoom.
   async function queryPoint(ll) {
     const z = CFG.demMaxZoom, p = map.project(ll, z), tx = Math.floor(p.x / 256), ty = Math.floor(p.y / 256);
-    const d = await getDem(z, tx, ty), E = d.elev;
-    const u = Math.min(255, Math.max(0, p.x - tx * 256 - 0.5)), v = Math.min(255, Math.max(0, p.y - ty * 256 - 0.5));
-    const i0 = Math.floor(u), j0 = Math.floor(v), i1 = Math.min(255, i0 + 1), j1 = Math.min(255, j0 + 1), fx = u - i0, fy = v - j0;
-    const m = (E[j0 * 256 + i0] * (1 - fx) + E[j0 * 256 + i1] * fx) * (1 - fy) + (E[j1 * 256 + i0] * (1 - fx) + E[j1 * 256 + i1] * fx) * fy;
-    const [gx, gy] = gradAt(E, Math.round(v), Math.round(u), d.res);
-    const g = Math.hypot(gx, gy);
-    let aspect = Math.atan2(-gx, gy) * 180 / Math.PI;   // downhill direction, degrees clockwise from north
-    if (aspect < 0) aspect += 360;
-    return { m, ft: m * FT, slope: g * 100, deg: Math.atan(g) * 180 / Math.PI, aspect };
+    const d = await getDem(z, tx, ty);
+    return C.readPoint(d, p.x - tx * 256, p.y - ty * 256);
   }
 
   /* ---------- map and layers ---------- */
@@ -340,36 +209,12 @@
     _draw() {
       const job = this._job;
       if (!job || !this._cv) return;
-      const { W, H, nx, colT, colP, rowT, rowP, tiles } = job;
+      const { W, H } = job;
       if (!this._img || this._img.width !== W || this._img.height !== H) {
         this._img = new ImageData(W, H);
         this._u32 = new Uint32Array(this._img.data.buffer);
       }
-      const out = this._u32, lut = LUT, mode = !S.hl ? 0 : (S.mode === 'range' ? 1 : 2);
-      const smax = S.slope > 0 ? S.slope : 1e9, lo = S.lo, hi = S.hi, w = S.zoneW, nz = Math.ceil(ZMAX / w);
-      for (let j = 0, o = 0; j < H; j++) {
-        const tr = rowT[j];
-        if (tr < 0) { out.fill(0, o, o + W); o += W; continue; }
-        const base = tr * nx, pr = rowP[j] * 256;
-        for (let i = 0; i < W; i++, o++) {
-          const t = tiles[base + colT[i]];
-          if (t === null) { out[o] = 0; continue; }
-          const idx = pr + colP[i];
-          let k = 0;
-          if (mode !== 0) {
-            const e = t.elev[idx] * FT;
-            if (e > -2000) {
-              if (mode === 1) k = e < lo || e > hi ? 3 : (t.slope[idx] > smax ? 2 : 1);
-              else {
-                let b = Math.floor(e / w);
-                b = b < 0 ? 0 : (b > nz ? nz : b);
-                k = 1 + 2 * b + (t.slope[idx] > smax ? 1 : 0);
-              }
-            }
-          }
-          out[o] = lut[(k << 8) | t.shade[idx]];
-        }
-      }
+      C.renderOverlay(job, S, LUT, this._u32);
       this._ctx.putImageData(this._img, 0, 0);
     }
   });
@@ -399,14 +244,27 @@
   const sheet = $('sheet'), sheetToggle = $('sheetToggle'), info = $('info'), results = $('results');
   const pop = $('layersPop'), btnLayers = $('btnLayers'), q = $('q');
 
+  // Built with DOM calls rather than HTML strings, so the page needs no inline style attributes (see the CSP in build.py).
+  function el(tag, props, kids) {
+    const n = document.createElement(tag);
+    for (const [k, v] of Object.entries(props || {})) {
+      if (k === 'data') Object.assign(n.dataset, v);
+      else if (k === 'bg') n.style.background = v;
+      else if (k === 'text') n.textContent = v;
+      else n.setAttribute(k, v);
+    }
+    for (const c of kids || []) n.append(c);
+    return n;
+  }
   function renderStatic() {
-    $('presets').innerHTML = PRESETS.map(([, , l], i) => `<button type="button" class="chip" data-p="${i}">${l}</button>`).join('');
-    $('slopeChips').innerHTML = SLOPES.map(([v, l]) => `<button type="button" class="chip" data-s="${v}">${l}</button>`).join('');
-    $('swatches').innerHTML = Object.keys(SW).map((k) => `<button type="button" class="swatch" data-c="${k}" aria-label="${k} highlight" style="background:${hex(SW[k])}"></button>`).join('');
-    $('zoneW').innerHTML = ZW.map((w) => `<button type="button" data-w="${w}">${fmt(w)} ft</button>`).join('');
+    $('presets').replaceChildren(...PRESETS.map(([, , l], i) => el('button', { type: 'button', class: 'chip', data: { p: String(i) }, text: l })));
+    $('slopeChips').replaceChildren(...SLOPES.map(([v, l]) => el('button', { type: 'button', class: 'chip', data: { s: String(v) }, text: l })));
+    $('swatches').replaceChildren(...Object.keys(SW).map((k) => el('button', { type: 'button', class: 'swatch', data: { c: k }, 'aria-label': k + ' highlight', bg: hex(SW[k]) })));
+    $('zoneW').replaceChildren(...ZW.map((w) => el('button', { type: 'button', data: { w: String(w) }, text: fmt(w) + ' ft' })));
   }
   function renderZones() {
-    $('zoneChips').innerHTML = zoneList().map((z) => `<button type="button" class="chip" data-z="${z.i}"><span class="sw" style="background:${hex(z.rgb)}"></span>${z.hi === Infinity ? fmt(z.lo) + '+' : fmt(z.lo) + '–' + fmt(z.hi)}</button>`).join('');
+    $('zoneChips').replaceChildren(...zoneList().map((z) => el('button', { type: 'button', class: 'chip', data: { z: String(z.i) } },
+      [el('span', { class: 'sw', bg: hex(z.rgb) }), C.zoneLabel(z)])));
   }
 
   function syncUI() {
@@ -440,23 +298,10 @@
   }
 
   function updateSummary() {
-    const el = $('summary'), sw = document.createElement('span');
+    const el = $('summary'), sw = document.createElement('span'), { text, swatch } = C.summary(S);
     sw.className = 'sw';
-    let text;
-    if (!S.hl) {
-      sw.style.background = '#3b4954';
-      text = 'Highlight off';
-    } else if (S.mode === 'range') {
-      sw.style.background = hex(SW[S.color]);
-      text = `${fmt(S.lo)}–${fmt(S.hi)} ft`;
-    } else {
-      const Z = zoneList(), off = new Set(S.zonesOff), on = Z.filter((z) => !off.has(z.i)).length;
-      sw.style.background = `linear-gradient(90deg,${hex(Z[1].rgb)},${hex(Z[Math.floor(Z.length / 2)].rgb)},${hex(Z[Z.length - 1].rgb)})`;
-      text = `${fmt(S.zoneW)}-ft zones · ${on} of ${Z.length} on`;
-    }
-    if (S.hl && S.slope) text += ` · ≤ ${S.slope}% slope`;
-    el.textContent = '';
-    el.append(sw, document.createTextNode(text));
+    sw.style.background = swatch;
+    el.replaceChildren(sw, document.createTextNode(text));
   }
 
   function updateHint() {
@@ -487,7 +332,7 @@
     $('iElev').textContent = 'Reading terrain…';
     $('iFacts').textContent = '';
     $('iCoords').textContent = `${ll.lat.toFixed(5)}, ${ll.lng.toFixed(5)}`;
-    $('iGmaps').href = `https://www.google.com/maps/search/?api=1&query=${ll.lat.toFixed(6)},${ll.lng.toFixed(6)}`;
+    $('iGmaps').href = C.gmapsUrl(ll.lat, ll.lng);
     const seq = ++qSeq;
     lastQ = null;
     queryPoint(ll).then((r) => {
@@ -503,19 +348,9 @@
     big.textContent = fmt(r.ft) + ' ft';
     small.textContent = fmt(r.m) + ' m';
     big.appendChild(small);
-    const facts = [r.slope < 2 ? 'Flat ground' : `Slope ${Math.round(r.slope)}% (${Math.round(r.deg)}°)`];
-    if (r.slope >= 2) facts.push('Faces ' + DIRS[Math.round(r.aspect / 22.5) % 16]);
-    if (S.mode === 'range') {
-      if (r.ft < S.lo) facts.push(`${fmt(S.lo - r.ft)} ft below your range`);
-      else if (r.ft > S.hi) facts.push(`${fmt(r.ft - S.hi)} ft above your range`);
-      else facts.push(S.slope && r.slope > S.slope ? 'Right height, steeper than your limit' : 'In your range');
-    } else {
-      const w = S.zoneW, lo = Math.max(0, Math.floor(r.ft / w) * w);
-      facts.push(lo >= ZMAX ? `${fmt(ZMAX)}+ ft zone` : `${fmt(lo)}–${fmt(lo + w)} ft zone`);
-    }
+    const facts = C.infoFacts(r, S);
     const f = $('iFacts');
-    f.textContent = '';
-    for (const t of facts) { const s = document.createElement('span'); s.textContent = t; f.appendChild(s); }
+    f.replaceChildren(...facts.map((t) => el('span', { text: t })));
   }
   function closeInfo() {
     info.hidden = true;
@@ -539,15 +374,15 @@
   $('iClose').onclick = closeInfo;
   $('iMatch').onclick = () => {
     if (!lastQ) return;
-    const c = Math.round(lastQ.ft / 50) * 50;
-    S.mode = 'range'; S.hl = true; S.lo = Math.max(0, c - 250); S.hi = c + 250;
+    const { lo, hi } = C.matchRange(lastQ.ft);
+    S.mode = 'range'; S.hl = true; S.lo = lo; S.hi = hi;
     syncTerrain(); refresh();
     toast(`Highlighting ${fmt(S.lo)}–${fmt(S.hi)} ft`);
   };
   $('iShare').onclick = async () => {
     if (!lastQ) return;
     const z = Math.max(14, map.getZoom());
-    const url = location.href.split('#')[0] + '#' + z + '/' + lastQ.lat.toFixed(5) + '/' + lastQ.lng.toFixed(5);
+    const url = C.shareUrl(location.href, z, lastQ.lat, lastQ.lng, S.hl && S.mode === 'range' ? S : null);
     const text = `${fmt(lastQ.ft)} ft · ${lastQ.lat.toFixed(5)}, ${lastQ.lng.toFixed(5)}`;
     if (navigator.share) {
       try { await navigator.share({ title: 'Altitude Estate spot', text, url }); return; } catch (e) { if (e && e.name === 'AbortError') return; }
@@ -555,14 +390,13 @@
     toast((await copyText(url)) ? 'Link copied' : url, 4000);
   };
 
+  $('iCoords').onclick = async () => {
+    const t = $('iCoords').textContent;
+    if (t) toast((await copyText(t)) ? 'Coordinates copied' : t, 3000);
+  };
+
   /* ---------- search: place names via OpenStreetMap Nominatim, or raw coordinates ---------- */
   let found = [], searchSeq = 0;
-  function parseLL(t) {
-    const m = /^\s*(-?\d{1,2}(?:\.\d+)?)\s*[,\s]\s*(-?\d{1,3}(?:\.\d+)?)\s*$/.exec(t);
-    if (!m) return null;
-    const lat = +m[1], lon = +m[2];
-    return Math.abs(lat) <= 90 && Math.abs(lon) <= 180 ? L.latLng(lat, lon) : null;
-  }
   function setResults(list) {
     found = list;
     results.textContent = '';
@@ -579,22 +413,18 @@
   async function doSearch(text) {
     text = text.trim();
     if (!text) return;
-    const ll = parseLL(text);
+    const c = C.parseLL(text), ll = c && L.latLng(c.lat, c.lng);
     if (ll) { hideResults(); map.setView(ll, Math.max(map.getZoom(), 14)); showInfoAt(ll); return; }
     const seq = ++searchSeq;
     setResults([{ label: 'Searching…' }]);
     try {
       const b = map.getBounds();
-      const box = [b.getWest(), b.getNorth(), b.getEast(), b.getSouth()].map((v) => v.toFixed(3)).join(',');
-      const res = await fetch('https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&countrycodes=us&viewbox=' + box + '&q=' + encodeURIComponent(text), { headers: { Accept: 'application/json' } });
+      const res = await fetch(C.nominatimUrl(text, [b.getWest(), b.getNorth(), b.getEast(), b.getSouth()]), { headers: { Accept: 'application/json' } });
       if (!res.ok) throw new Error('HTTP ' + res.status);
-      const list = await res.json();
+      const list = C.parseNominatim(await res.json());
       if (seq !== searchSeq) return;
-      if (!Array.isArray(list) || !list.length) { setResults([{ label: 'No matches. Try adding a state, like "Ellijay GA".' }]); return; }
-      setResults(list.map((r) => ({
-        label: String(r.display_name || ''), lat: Number(r.lat), lon: Number(r.lon),
-        bb: Array.isArray(r.boundingbox) ? r.boundingbox.map(Number) : null
-      })));
+      if (!list.length) { setResults([{ label: 'No matches. Try adding a state, like "Ellijay GA".' }]); return; }
+      setResults(list);
     } catch (e) {
       if (seq === searchSeq) setResults([{ label: 'Search is unavailable right now. Pasting coordinates still works.' }]);
     }
@@ -605,7 +435,7 @@
     hideResults();
     q.blur();
     const ll = L.latLng(r.lat, r.lon);
-    if (r.bb && r.bb.length === 4 && r.bb.every(Number.isFinite)) map.fitBounds([[r.bb[0], r.bb[2]], [r.bb[1], r.bb[3]]], { maxZoom: 14 });
+    if (r.bb) map.fitBounds([[r.bb[0], r.bb[2]], [r.bb[1], r.bb[3]]], { maxZoom: 14 });
     else map.setView(ll, 13);
     showInfoAt(ll);
   }
@@ -613,7 +443,20 @@
   q.addEventListener('input', () => { $('clearQ').hidden = !q.value; if (!q.value) hideResults(); });
   $('clearQ').onclick = () => { q.value = ''; $('clearQ').hidden = true; hideResults(); q.focus(); };
   results.addEventListener('click', (e) => { const li = e.target.closest('li[data-i]'); if (li) pickResult(+li.dataset.i); });
-  results.addEventListener('keydown', (e) => { if (e.key === 'Enter') { const li = e.target.closest('li[data-i]'); if (li) pickResult(+li.dataset.i); } });
+  // Arrow keys move between the search box and the results; Enter picks one.
+  const resultItems = () => [...results.querySelectorAll('li[data-i]')];
+  q.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown' && !results.hidden) { const first = resultItems()[0]; if (first) { e.preventDefault(); first.focus(); } }
+  });
+  results.addEventListener('keydown', (e) => {
+    const li = e.target.closest('li[data-i]');
+    if (!li) return;
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pickResult(+li.dataset.i); return; }
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    e.preventDefault();
+    const items = resultItems(), k = items.indexOf(li) + (e.key === 'ArrowDown' ? 1 : -1);
+    if (k < 0) q.focus(); else if (items[k]) items[k].focus();
+  });
 
   /* ---------- layers popover ---------- */
   let popClosedAt = 0;
@@ -642,17 +485,19 @@
   $('hlOn').onchange = () => { S.hl = $('hlOn').checked; syncTerrain(); refresh(); };
   $('modeRange').onclick = () => { S.mode = 'range'; refresh(); };
   $('modeZones').onclick = () => { S.mode = 'zones'; refresh(); };
-  rMin.addEventListener('input', () => { S.lo = Math.min(+rMin.value, S.hi - 50); refresh(); });
-  rMax.addEventListener('input', () => { S.hi = Math.max(+rMax.value, S.lo + 50); refresh(); });
-  function parseFt(s) { const v = parseInt(String(s).replace(/[^\d]/g, ''), 10); return Number.isFinite(v) ? v : null; }
+  rMin.addEventListener('input', () => { C.sliderLo(S, +rMin.value); refresh(); });
+  rMax.addEventListener('input', () => { C.sliderHi(S, +rMax.value); refresh(); });
+  // Typed values accept "1,800", "2.5k" and "900m"; anything unreadable puts the old value back.
   minIn.addEventListener('change', () => {
-    const v = parseFt(minIn.value);
-    if (v !== null) { S.lo = Math.min(v, 29000); if (S.hi <= S.lo) S.hi = S.lo + 50; }
+    const v = C.parseFt(minIn.value);
+    if (v !== null) C.typedLo(S, v);
+    minIn.value = fmt(S.lo);
     refresh();
   });
   maxIn.addEventListener('change', () => {
-    const v = parseFt(maxIn.value);
-    if (v !== null) { S.hi = Math.max(50, Math.min(v, 29050)); if (S.lo >= S.hi) S.lo = Math.max(0, S.hi - 50); }
+    const v = C.parseFt(maxIn.value);
+    if (v !== null) C.typedHi(S, v);
+    maxIn.value = fmt(S.hi);
     refresh();
   });
   for (const el of [minIn, maxIn]) el.addEventListener('keydown', (e) => { if (e.key === 'Enter') el.blur(); });
@@ -666,6 +511,7 @@
   $('swatches').onclick = (e) => {
     const b = e.target.closest('[data-c]');
     if (!b) return;
+    if (!Object.prototype.hasOwnProperty.call(SW, b.dataset.c)) return;
     S.color = b.dataset.c;
     if (marker) marker.setStyle({ fillColor: hex(SW[S.color]) });
     refresh();
@@ -737,12 +583,17 @@
     else if (!results.hidden) hideResults();
     else if (!info.hidden) closeInfo();
   });
-  // Shared links look like #14/35.61234/-83.51234 (zoom/lat/lon).
+  // Shared links look like #14/35.61234/-83.51234 (zoom/lat/lon), optionally with /1800-3000 (a range in feet).
   function fromHash() {
-    const m = /^#(\d{1,2})\/(-?\d{1,2}(?:\.\d+)?)\/(-?\d{1,3}(?:\.\d+)?)$/.exec(location.hash);
-    if (!m) return false;
-    const ll = L.latLng(+m[2], +m[3]);
-    map.setView(ll, num(+m[1], 4, 17, 14));
+    const h = C.parseHash(location.hash);
+    if (!h) return false;
+    if (h.lo !== undefined && (S.mode !== 'range' || !S.hl || S.lo !== h.lo || S.hi !== h.hi)) {
+      S.mode = 'range'; S.hl = true; S.lo = h.lo; S.hi = h.hi;
+      syncTerrain(); refresh();
+      toast('Showing the shared range, ' + C.rangeLabel(S));
+    }
+    const ll = L.latLng(h.lat, h.lng);
+    map.setView(ll, h.z);
     showInfoAt(ll);
     return true;
   }
@@ -753,8 +604,7 @@
   renderZones();
   if (window.matchMedia('(min-width: 900px)').matches) setSheet(true);
   if (!fromHash()) {
-    const v = S.view;
-    if (v && Array.isArray(v.c) && Number.isFinite(+v.c[0]) && Number.isFinite(+v.c[1])) map.setView([+v.c[0], +v.c[1]], num(v.z, 4, 17, CFG.homeZoom));
+    if (S.view) map.setView(S.view.c, S.view.z);
     else map.setView(CFG.home, CFG.homeZoom);
   }
   applyBase();
@@ -764,7 +614,7 @@
     save();
     updateHint();
   });
-  if (firstRun) setTimeout(() => toast('Tap anywhere for elevation, slope and which way the ground faces.', 4500), 900);
+  if (firstRun) setTimeout(() => { if ($('toast').hidden) toast('Tap anywhere for elevation, slope and which way the ground faces.', 4500); }, 900);
 
   window.__ae = { map, S, last: () => lastQ,
     stats: () => ({ pending, ok: okCount, fail: failCount, tiles: terrain._job ? terrain._job.tiles.filter(Boolean).length : 0 }) };

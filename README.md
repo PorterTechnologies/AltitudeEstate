@@ -11,8 +11,9 @@ Built for families scouting rural property, where elevation shapes the climate a
 - **Range:** highlight one elevation band, such as 1,800–3,000 ft. Everything else dims.
 - **Zones:** colour the map in 250, 500 or 1,000 ft bands, and switch bands on or off.
 - **Max slope:** keep only ground gentler than 30, 20, 15, 10 or 5 percent.
-- **Tap a spot:** elevation in feet and metres, slope, which way the ground faces, a shareable link, and a hand-off to Google Maps.
-- **Get around:** search places or paste coordinates, show your location, and switch between dark relief, USGS topo and satellite base maps.
+- **Tap a spot:** elevation in feet and metres, slope, which way the ground faces, a shareable link (it carries your elevation range too), tap-to-copy coordinates, and a hand-off to Google Maps.
+- **Get around:** search places or paste coordinates in any common form (`35.6, -83.3`, `35.6N 83.3W`, `35°36'N 83°18'W`), show your location, and switch between dark relief, USGS topo and satellite base maps.
+- **Type it your way:** elevation boxes take `1,800`, `2.5k` or `900m`.
 
 ## Privacy
 
@@ -30,7 +31,7 @@ Elevation and slope are estimates from public terrain data, not a survey.
 
 ## How it works
 
-The whole app is one self-contained `index.html`: [Leaflet](https://leafletjs.com/) plus vanilla JavaScript, with no framework and no server. The browser decodes Terrarium-encoded elevation tiles, derives slope and hillshade with Horn's method, and paints the overlay into one canvas per view, so dragging a slider recolours the map in a single pass. Point readouts always use the most detailed tiles, whatever the zoom.
+The whole app is one self-contained `index.html`: [Leaflet](https://leafletjs.com/) plus vanilla JavaScript, with no framework and no server. The pure logic lives in `src/core.js` (unit-tested under Node) and the page wiring in `src/app.js`. A Content-Security-Policy, built with hashes of the inline code, allows only the page's own scripts and the map, elevation and search hosts. The browser decodes Terrarium-encoded elevation tiles, derives slope and hillshade with Horn's method, and paints the overlay into one canvas per view, so dragging a slider recolours the map in a single pass. Point readouts always use the most detailed tiles, whatever the zoom.
 
 ## Build and test
 
@@ -39,17 +40,18 @@ npm ci                 # Leaflet 1.9.4
 python3 build.py       # writes dist/index.html
 ```
 
-The tests run headless Chrome at phone size against synthetic terrain with known values, checking the elevation, slope and aspect math and the controls:
+There are 113 tests, listed in [TESTS.md](TESTS.md): 64 unit tests of the logic and build, and 49 browser tests of the built page in headless Chromium at phone and desktop size, against synthetic terrain with known values.
 
 ```sh
-pip install playwright numpy pillow
-python3 test/tileserver.py dist 8765 &
-CHROME=/path/to/chrome python3 test/test_mobile.py
+npm run test:unit                                   # Node only
+pip install -r requirements-dev.txt
+python3 -m playwright install chromium
+npm run test:e2e                                    # builds, then runs the browser tests
 ```
 
 ## Deployment
 
-Each push to `main` runs [`.github/workflows/site.yml`](.github/workflows/site.yml), which builds the page and force-pushes `index.html` and `LICENSE` to the `site` branch. WordPress.com deploys the `site` branch to `/vibecoded/AltitudeEstate/` on portertech.llc.
+Every pull request and push runs the tests in [`.github/workflows/site.yml`](.github/workflows/site.yml). A push to `main` then builds the page and force-pushes `index.html` and `LICENSE` to the `site` branch, but only if every test passed. WordPress.com deploys the `site` branch to `/vibecoded/AltitudeEstate/` on portertech.llc.
 
 The dark relief base map and its place names come from CARTO, which needs a free key ([request one](https://carto.com/basemaps/apikey) and restrict it to your domain). Store it as the repository secret `CARTO_KEY` and the build injects it. Without a key, the relief view shows shaded terrain only; the USGS topo and satellite views need no key.
 

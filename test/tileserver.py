@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Local test server: serves the built page plus synthetic terrarium elevation tiles.
+"""Local test server: serves the built page (at / and at /vibecoded/AltitudeEstate/) plus synthetic
+terrarium elevation tiles.
 
 GET /t/{z}/{x}/{y}.png -> terrarium PNG computed from an analytic terrain function, so the
 app's decoding, slope and readout math can be checked against known values offline.
@@ -30,6 +31,7 @@ def elev_m(lat, lon):
     return base + massif + blue + ridges + plateau + fine
 
 
+SUBPATH = "/vibecoded/AltitudeEstate/"
 _CACHE = {}
 _LOCK = threading.Lock()
 
@@ -66,6 +68,16 @@ class Handler(SimpleHTTPRequestHandler):
         pass
 
     def do_GET(self):
+        # /dead/... stands in for an elevation host that is down.
+        if self.path.startswith("/dead/"):
+            self.send_response(503)
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        # Serve the page under the same subpath as the live site, too.
+        if self.path.startswith(SUBPATH):
+            self.path = "/" + self.path[len(SUBPATH):]
         m = re.match(r"^/t/(\d+)/(\d+)/(\d+)\.png$", self.path)
         if not m:
             return super().do_GET()
@@ -77,6 +89,13 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         self.wfile.write(data)
+
+
+def serve(root, port=0):
+    """Start the server on a background thread; returns (server, port)."""
+    srv = ThreadingHTTPServer(("127.0.0.1", port), partial(Handler, directory=str(root)))
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv, srv.server_address[1]
 
 
 if __name__ == "__main__":
