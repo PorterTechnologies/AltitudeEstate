@@ -82,12 +82,13 @@ def test_E46_carto_base_map_follows_the_theme(open_app):
     a.page.reload()
     a.page.wait_for_function("() => !!window.__ae")
     tiles = "() => [...document.querySelectorAll('.leaflet-tile-pane img')].map((i) => i.src).filter((s) => s.includes('cartocdn'))"
-    a.page.wait_for_function(f"({tiles})().length > 0")
+    has = "(part) => [...document.querySelectorAll('.leaflet-tile-pane img')].some((i) => i.src.includes(part))"
+    a.page.wait_for_function(has, arg="cartocdn")
     srcs = a.page.evaluate(tiles)
     assert any("/dark_nolabels/" in s for s in srcs) and not any("/light_" in s for s in srcs), srcs
     a.press(TOGGLE)
-    a.page.wait_for_function(f"({tiles})().some((s) => s.includes('/light_nolabels/'))")
-    a.page.wait_for_function(f"({tiles})().some((s) => s.includes('/light_only_labels/'))")
+    a.page.wait_for_function(has, arg="/light_nolabels/")
+    a.page.wait_for_function(has, arg="/light_only_labels/")
 
 
 def test_E47_porter_tech_mark_links_to_the_app_directory(app):
