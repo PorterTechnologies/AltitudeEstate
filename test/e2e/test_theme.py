@@ -81,8 +81,8 @@ def test_E46_carto_base_map_follows_the_theme(open_app):
     a.page.context.add_init_script("window.AE_CONFIG.cartoKey = 'test-key';")
     a.page.reload()
     a.page.wait_for_function("() => !!window.__ae")
-    tiles = "() => [...document.querySelectorAll('.leaflet-tile-pane img')].map((i) => i.src).filter((s) => s.includes('cartocdn'))"
-    has = "(part) => [...document.querySelectorAll('.leaflet-tile-pane img')].some((i) => i.src.includes(part))"
+    tiles = "() => [...document.querySelectorAll('.leaflet-map-pane img')].map((i) => i.src).filter((s) => s.includes('cartocdn'))"
+    has = "(part) => [...document.querySelectorAll('.leaflet-map-pane img')].some((i) => i.src.includes(part))"
     a.page.wait_for_function(has, arg="cartocdn")
     srcs = a.page.evaluate(tiles)
     assert any("/dark_nolabels/" in s for s in srcs) and not any("/light_" in s for s in srcs), srcs
