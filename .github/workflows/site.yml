@@ -27,6 +27,8 @@ jobs:
         with:
           python-version: "3.12"
       - run: python build.py
+        env:
+          CARTO_KEY: ${{ secrets.CARTO_KEY }}
       - name: Publish dist to the site branch
         env:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}

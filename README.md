@@ -51,6 +51,8 @@ CHROME=/path/to/chrome python3 test/test_mobile.py
 
 Each push to `main` runs [`.github/workflows/site.yml`](.github/workflows/site.yml), which builds the page and force-pushes `index.html` and `LICENSE` to the `site` branch. WordPress.com deploys the `site` branch to `/vibecoded/AltitudeEstate/` on portertech.llc.
 
+The dark relief base map and its place names come from CARTO, which needs a free key ([request one](https://carto.com/basemaps/apikey) and restrict it to your domain). Store it as the repository secret `CARTO_KEY` and the build injects it. Without a key, the relief view shows shaded terrain only; the USGS topo and satellite views need no key.
+
 ## Roadmap
 
 - Parcel boundaries, starting with North Carolina's free statewide layer.
