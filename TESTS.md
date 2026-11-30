@@ -1,13 +1,13 @@
 # Test cases
 
-113 automated tests: 64 unit tests of the app's logic and build (Node's built-in runner, no dependencies) and 49 browser tests of the built page in headless Chromium at phone and desktop size (Playwright + pytest). CI runs all of them on every pull request and before every publish; a failing test stops the deploy.
+161 automated tests: 77 unit tests of the app's logic and build (Node's built-in runner, no dependencies) and 84 browser test cases of the built page (Playwright + pytest): 55 in headless Chromium at phone and desktop size, and 29 phone cases on an Android profile (Chromium) and iPhone profiles (WebKit, Safari's engine). CI runs all of them on every pull request and before every publish; a failing test stops the deploy.
 
 The browser tests run against a local server that makes synthetic elevation tiles from a known formula, so readouts are checked against true values, offline. Place search and geolocation are mocked; every other outside request is blocked.
 
 ```sh
-npm ci && npm run test:unit                      # 64 unit tests
-pip install -r requirements-dev.txt && python3 -m playwright install chromium
-npm run test:e2e                                  # builds, then 49 browser tests
+npm ci && npm run test:unit                      # 77 unit tests
+pip install -r requirements-dev.txt && python3 -m playwright install chromium webkit
+npm run test:e2e                                  # builds, then 84 browser test cases
 ```
 
 ## Unit tests (`test/unit`)
@@ -101,6 +101,24 @@ npm run test:e2e                                  # builds, then 49 browser test
 | U63 | Without a CARTO key the page builds with an empty key and no placeholder |
 | U64 | A CARTO key is injected exactly once; a malformed key fails the build |
 
+### Homes and land for sale (`property.test.js`)
+
+| ID | Checks |
+|---|---|
+| U65 | Missing or broken stored property filters fall back to "anything" |
+| U66 | Only the offered price, bed/bath and acre steps are kept |
+| U67 | A max price at or below the min is dropped |
+| U68 | Land searches ignore beds and baths |
+| U69 | Short labels for prices and filter summaries |
+| U70 | Zillow link carries the map box and zoom, with no filters when none are set |
+| U71 | Zillow price, beds, baths and lot filters (lot converted to square feet), houses only |
+| U72 | Zillow land search turns off every home type but land |
+| U73 | Zillow box is rounded and the zoom clamped |
+| U74 | Reverse lookup reads a US ZIP, town and state |
+| U75 | Reverse lookup gives nothing outside the US or for junk |
+| U76 | Realtor.com link uses the ZIP, else City_ST, and is safe to put in a URL path |
+| U77 | Reverse lookup URL asks OpenStreetMap for an address at the map centre |
+
 ## Browser tests (`test/e2e/test_app.py`)
 
 | ID | Checks |
@@ -154,3 +172,25 @@ npm run test:e2e                                  # builds, then 49 browser test
 | E47 | The Porter Tech mark links to the app directory and is a 44 px tap target |
 
 Parametrised tests count once per case: E06 ×3, E27 ×3, E32 ×3, E35 ×2, E44 ×2, so 47 test functions make 55 browser test cases.
+
+## Phone tests (`test/e2e/test_mobile.py`)
+
+Each runs on a Pixel 7 profile in Chromium and an iPhone 14 profile in WebKit (29 cases), except M03, which runs on an iPhone SE.
+
+| ID | Checks |
+|---|---|
+| M01 | The closed sheet shows an Adjust cue in view; tapping it opens the range controls fully on screen |
+| M02 | A swipe up or down on the sheet head opens or closes it, and the click a swipe leaves behind doesn't undo it |
+| M03 | On a small iPhone (SE) the whole sheet scrolls into reach, down to the listing buttons, with no sideways overflow (iPhone SE only) |
+| M04 | Nothing in the sheet runs off the side of the screen |
+| M05 | Dragging the low thumb lowers the low end and updates the box and summary |
+| M06 | Dragging the high thumb raises the high end without moving the low end |
+| M07 | Tapping the slider track moves the nearer thumb to that spot |
+| M08 | Typed range values work with the phone keyboard's Enter |
+| M09 | Presets and the highlight switch work by tap |
+| M10 | The for-sale button opens the sheet with the property filters in view |
+| M11 | The Zillow link carries the map area, land type, lot size and price; beds and baths hide for land |
+| M12 | The Realtor.com link uses the ZIP of the map centre (mocked lookup) |
+| M13 | Outside the US the Realtor.com button stays off and explains why |
+| M14 | Property filters are remembered after a reload |
+| M15 | Loads and opens the property filters with no errors or policy violations |

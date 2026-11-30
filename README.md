@@ -14,10 +14,12 @@ Built for families scouting rural property, where elevation shapes the climate a
 - **Tap a spot:** elevation in feet and metres, slope, which way the ground faces, a shareable link (it carries your elevation range too), tap-to-copy coordinates, and a hand-off to Google Maps.
 - **Get around:** search places or paste coordinates in any common form (`35.6, -83.3`, `35.6N 83.3W`, `35°36'N 83°18'W`), show your location, and switch between relief, USGS topo and satellite base maps. A sun/moon button switches the Porter Tech light and dark theme.
 - **Type it your way:** elevation boxes take `1,800`, `2.5k` or `900m`.
+- **For sale on this map:** pick houses or land, price, beds, baths and lot size, then open Zillow (searching exactly the area on your map, with every filter) or Realtor.com (the ZIP or town at the map centre) in a new tab. Altitude Estate has no listings of its own.
+- **Phone-friendly:** the bottom sheet opens with a tap on Adjust or a swipe, and the range slider moves by drag or by tapping the track.
 
 ## Privacy
 
-No accounts, analytics, cookies or ads. Settings stay in your browser's local storage. Your browser loads map tiles straight from the providers below, and place searches go to OpenStreetMap Nominatim.
+No accounts, analytics, cookies or ads. Settings stay in your browser's local storage. Your browser loads map tiles straight from the providers below, and place searches go to OpenStreetMap Nominatim, as does the map centre (to find its ZIP for Realtor.com) while the for-sale filters are on screen. The Zillow and Realtor.com buttons only open those sites in a new tab when you tap them.
 
 ## Data sources
 
@@ -40,12 +42,12 @@ npm ci                 # Leaflet 1.9.4
 python3 build.py       # writes dist/index.html
 ```
 
-There are 113 tests, listed in [TESTS.md](TESTS.md): 64 unit tests of the logic and build, and 49 browser tests of the built page in headless Chromium at phone and desktop size, against synthetic terrain with known values.
+There are 161 tests, listed in [TESTS.md](TESTS.md): 77 unit tests of the logic and build, and 84 browser test cases of the built page against synthetic terrain with known values, in headless Chromium at phone and desktop size plus Android (Chromium) and iPhone (WebKit) phone profiles.
 
 ```sh
 npm run test:unit                                   # Node only
 pip install -r requirements-dev.txt
-python3 -m playwright install chromium
+python3 -m playwright install chromium webkit
 npm run test:e2e                                    # builds, then runs the browser tests
 ```
 
