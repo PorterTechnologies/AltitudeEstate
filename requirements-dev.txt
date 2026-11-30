@@ -1,5 +1,5 @@
 # Browser tests (test/e2e). Unit tests need only Node.
 playwright==1.65.2
 numpy==2.5.3
-pillow==13.0.0.post1
+pillow==13.0.0
 pytest==9.1.1
