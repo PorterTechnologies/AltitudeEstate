@@ -476,8 +476,26 @@
   function setSheet(open) {
     sheet.classList.toggle('open', open);
     sheetToggle.setAttribute('aria-expanded', String(open));
+    $('cueText').textContent = open ? 'Done' : 'Adjust';
+    if (open) placeSoon();
   }
-  sheetToggle.onclick = () => setSheet(!sheet.classList.contains('open'));
+  // A tap toggles the sheet; a swipe up or down on its head opens or closes it, as on a phone's own sheets.
+  let swipe = null, swallowClick = false;
+  sheetToggle.addEventListener('pointerdown', (e) => {
+    swipe = { y: e.clientY };
+    try { sheetToggle.setPointerCapture(e.pointerId); } catch (err) { /* capture is optional */ }
+  });
+  sheetToggle.addEventListener('pointerup', (e) => {
+    if (!swipe) return;
+    const dy = e.clientY - swipe.y;
+    swipe = null;
+    if (Math.abs(dy) > 24) { setSheet(dy < 0); swallowClick = true; setTimeout(() => { swallowClick = false; }, 400); }
+  });
+  sheetToggle.addEventListener('pointercancel', () => { swipe = null; });
+  sheetToggle.onclick = () => {
+    if (swallowClick) { swallowClick = false; return; }
+    setSheet(!sheet.classList.contains('open'));
+  };
   const sheetObs = new ResizeObserver(() => document.documentElement.style.setProperty('--sheet-h', sheet.offsetHeight + 'px'));
   sheetObs.observe(sheet);
 
@@ -485,8 +503,37 @@
   $('hlOn').onchange = () => { S.hl = $('hlOn').checked; syncTerrain(); refresh(); };
   $('modeRange').onclick = () => { S.mode = 'range'; refresh(); };
   $('modeZones').onclick = () => { S.mode = 'zones'; refresh(); };
+  // The two range inputs sit on one track. Touch and mouse go through the track itself, which moves the
+  // nearer thumb: overlapping native range inputs are unreliable to grab by touch on phones.
+  // Keyboard users still tab to each input and use the arrow keys.
+  const dual = rMin.parentElement;
+  let dragging = null;
+  function dualValue(x) {
+    const r = dual.getBoundingClientRect(), pad = 14;
+    const t = Math.min(1, Math.max(0, (x - r.left - pad) / Math.max(1, r.width - 2 * pad)));
+    return Math.round(t * ZMAX / 50) * 50;
+  }
+  function dualMove(v) {
+    if (!dragging || +dragging.value === v) return;
+    dragging.value = v;
+    dragging.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+  dual.addEventListener('pointerdown', (e) => {
+    if (e.button > 0) return;
+    const v = dualValue(e.clientX), a = +rMin.value, b = +rMax.value;
+    dragging = v < a ? rMin : v > b ? rMax : (v - a <= b - v ? rMin : rMax);
+    try { dual.setPointerCapture(e.pointerId); } catch (err) { /* capture is optional */ }
+    dragging.focus({ preventScroll: true });
+    e.preventDefault();
+    dualMove(v);
+  });
+  dual.addEventListener('pointermove', (e) => { if (dragging) dualMove(dualValue(e.clientX)); });
+  dual.addEventListener('pointerup', () => { dragging = null; });
+  dual.addEventListener('pointercancel', () => { dragging = null; });
   rMin.addEventListener('input', () => { C.sliderLo(S, +rMin.value); refresh(); });
   rMax.addEventListener('input', () => { C.sliderHi(S, +rMax.value); refresh(); });
+  // Enter commits a typed value (and drops the phone keyboard) in every browser, Safari included.
+  for (const box of [minIn, maxIn]) box.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); box.blur(); } });
   // Typed values accept "1,800", "2.5k" and "900m"; anything unreadable puts the old value back.
   minIn.addEventListener('change', () => {
     const v = C.parseFt(minIn.value);
@@ -534,6 +581,78 @@
   $('zAll').onclick = () => { S.zonesOff = []; refresh(); };
   $('zNone').onclick = () => { S.zonesOff = zoneList().map((z) => z.i); refresh(); };
   $('strength').addEventListener('input', () => { S.strength = +$('strength').value; refresh(); });
+
+  /* ---------- homes and land for sale: link-outs filtered to the map area ---------- */
+  // There is no listings feed here (none is free to use from a public page); the buttons hand the
+  // map area and filters to Zillow and Realtor.com in a new tab.
+  let PF;
+  try { PF = C.sanitizeProp(JSON.parse(localStorage.getItem(C.PROP_KEY) || 'null')); } catch (e) { PF = C.sanitizeProp(null); }
+  const pSel = { pmin: $('pMin'), pmax: $('pMax'), beds: $('pBeds'), baths: $('pBaths'), acres: $('pAcres') };
+  const opt = (v, t) => el('option', { value: String(v), text: t });
+  function renderProp() {
+    $('propType').replaceChildren(...C.PTYPES.map(([k, l]) => el('button', { type: 'button', data: { t: k }, text: l })));
+    pSel.pmin.replaceChildren(...C.PRICES.map((v) => opt(v, v ? C.money(v) : 'No min')));
+    pSel.pmax.replaceChildren(...C.PRICES.map((v) => opt(v, v ? C.money(v) : 'No max')));
+    pSel.beds.replaceChildren(...C.ROOMS.map((v) => opt(v, v ? v + '+' : 'Any')));
+    pSel.baths.replaceChildren(...C.ROOMS.map((v) => opt(v, v ? v + '+' : 'Any')));
+    pSel.acres.replaceChildren(...C.ACRES.map((v) => opt(v, v ? v + '+ acres' : 'Any')));
+  }
+  let place = null, placeKey = '', placeBusy = false, placeT = 0, placeSeq = 0, propVisible = !('IntersectionObserver' in window);
+  // Only look the map centre up while the for-sale filters are actually on screen.
+  if (!propVisible) new IntersectionObserver((es) => { propVisible = es[es.length - 1].isIntersecting; if (propVisible) placeSoon(); }).observe($('propBlock'));
+  function syncProp() {
+    for (const b of $('propType').children) b.setAttribute('aria-pressed', String(b.dataset.t === PF.type));
+    for (const [k, sel] of Object.entries(pSel)) sel.value = String(PF[k]);
+    $('pBedsRow').hidden = $('pBathsRow').hidden = PF.type === 'land';
+    const b = map.getBounds();
+    $('goZillow').href = C.zillowUrl({ west: b.getWest(), east: b.getEast(), south: b.getSouth(), north: b.getNorth() }, map.getZoom(), PF);
+    const r = C.realtorUrl(place);
+    const go = $('goRealtor');
+    go.dataset.state = r ? 'ready' : placeBusy ? 'busy' : placeKey ? 'none' : 'idle';
+    go.textContent = placeBusy ? 'Realtor.com…' : 'Realtor.com';
+    if (r) { go.href = r; go.removeAttribute('aria-disabled'); }
+    else { go.removeAttribute('href'); go.setAttribute('aria-disabled', 'true'); }
+    $('propWhere').textContent = place ? 'Near ' + place.label : '';
+  }
+  function setProp(patch) {
+    PF = C.sanitizeProp(Object.assign({}, PF, patch));
+    try { localStorage.setItem(C.PROP_KEY, JSON.stringify(PF)); } catch (e) { /* storage blocked */ }
+    syncProp();
+  }
+  $('propType').addEventListener('click', (e) => { const b = e.target.closest('button[data-t]'); if (b) setProp({ type: b.dataset.t }); });
+  for (const [k, sel] of Object.entries(pSel)) sel.addEventListener('change', () => setProp({ [k]: +sel.value }));
+  // Realtor.com wants a ZIP or town, so look up the map centre (OpenStreetMap, at most once per area and pause).
+  function placeSoon() {
+    clearTimeout(placeT);
+    placeT = setTimeout(async () => {
+      if (!sheet.classList.contains('open') || !propVisible) return;
+      const c = map.getCenter(), key = c.lat.toFixed(2) + ',' + c.lng.toFixed(2);
+      if (key === placeKey) return;
+      placeKey = key; place = null; placeBusy = true; syncProp();
+      const seq = ++placeSeq;
+      try {
+        const res = await fetch(C.reverseUrl(c.lat, c.lng), { headers: { Accept: 'application/json' } });
+        const p = res.ok ? C.parseReverse(await res.json()) : null;
+        if (seq === placeSeq) { place = p; placeBusy = false; syncProp(); }
+      } catch (e) {
+        if (seq === placeSeq) { place = null; placeKey = ''; placeBusy = false; syncProp(); }
+      }
+    }, 1200);
+  }
+  $('goRealtor').addEventListener('click', (e) => {
+    if (place) return;
+    e.preventDefault();
+    if (placeBusy) toast('Still finding this area for Realtor.com…');
+    else if (placeKey) toast('Realtor.com covers US places only. Zillow works anywhere on the map.');
+    else { toast('Finding this area for Realtor.com…'); placeSoon(); }
+  });
+  $('btnSale').onclick = () => {
+    setSheet(true);
+    syncProp();
+    const blk = $('propBlock');
+    setTimeout(() => { blk.scrollIntoView({ block: 'start', behavior: 'smooth' }); blk.focus({ preventScroll: true }); }, 60);
+  };
+  map.on('moveend', () => { syncProp(); placeSoon(); });
 
   /* ---------- location ---------- */
   let locLayer = null;
@@ -602,19 +721,21 @@
   /* ---------- start ---------- */
   renderStatic();
   renderZones();
+  renderProp();
   if (window.matchMedia('(min-width: 900px)').matches) setSheet(true);
   if (!fromHash()) {
     if (S.view) map.setView(S.view.c, S.view.z);
     else map.setView(CFG.home, CFG.homeZoom);
   }
   applyBase();
+  syncProp();
   map.on('moveend', () => {
     const c = map.getCenter();
     S.view = { c: [+c.lat.toFixed(5), +c.lng.toFixed(5)], z: map.getZoom() };
     save();
     updateHint();
   });
-  if (firstRun) setTimeout(() => { if ($('toast').hidden) toast('Tap anywhere for elevation, slope and which way the ground faces.', 4500); }, 900);
+  if (firstRun) setTimeout(() => { if ($('toast').hidden) toast(window.matchMedia('(min-width: 900px)').matches ? 'Tap anywhere for elevation, slope and which way the ground faces.' : 'Tap anywhere for elevation and slope. Tap Adjust to change the range.', 4500); }, 900);
 
   window.__ae = { map, S, last: () => lastQ,
     stats: () => ({ pending, ok: okCount, fail: failCount, tiles: terrain._job ? terrain._job.tiles.filter(Boolean).length : 0 }) };
