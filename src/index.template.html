@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<!-- Altitude Estate. Copyright (C) 2026 Porter Tech LLC. Free software under the GNU AGPL v3 or later.
+     Source code: https://github.com/PorterTechnologies/AltitudeEstate -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0d1216">
+<meta name="color-scheme" content="dark">
+<title>Altitude Estate</title>
+<meta name="description" content="Find land by elevation: highlight elevation ranges and gentle slopes on a live terrain map.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230d1216'/%3E%3Cpath d='M3 25 12 11l5 7 4-5 8 12Z' fill='%23ff4fb8'/%3E%3C/svg%3E">
+<style>/*LEAFLET_CSS*/</style>
+<style>/*APP_CSS*/</style>
+</head>
+<body>
+<div id="map" role="application" aria-label="Terrain map"></div>
+
+<header class="top">
+  <form id="searchForm" class="search" role="search" autocomplete="off">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+    <input id="q" type="search" enterkeyhint="search" placeholder="Town, address, or lat, lon" aria-label="Search for a place or coordinates">
+    <button type="button" id="clearQ" class="icon-btn" aria-label="Clear search" hidden>&times;</button>
+  </form>
+  <ul id="results" class="results" hidden></ul>
+  <div id="hint" class="pill" hidden></div>
+</header>
+<div id="loading" class="loadbar" hidden></div>
+
+<div class="fabs">
+  <button type="button" id="btnLayers" class="fab" aria-label="Map layers" aria-expanded="false" aria-controls="layersPop">
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 13 9 5 9-5"/></svg>
+  </button>
+  <button type="button" id="btnLocate" class="fab" aria-label="Show my location">
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>
+  </button>
+</div>
+
+<div id="layersPop" class="pop" role="dialog" aria-label="Map layers" hidden>
+  <h2>Base map</h2>
+  <label class="opt"><input type="radio" name="base" value="relief" id="baseRelief"> Relief, dark</label>
+  <label class="opt"><input type="radio" name="base" value="topo" id="baseTopo"> USGS topo</label>
+  <label class="opt"><input type="radio" name="base" value="sat" id="baseSat"> Satellite</label>
+  <h2>On top</h2>
+  <label class="opt" id="optLabelsRow"><input type="checkbox" id="optLabels"> Place names</label>
+</div>
+
+<section id="info" class="info" aria-live="polite" hidden>
+  <button type="button" id="iClose" class="icon-btn close" aria-label="Close spot details">&times;</button>
+  <div id="iElev" class="big">&hellip;</div>
+  <div id="iFacts" class="facts"></div>
+  <div id="iCoords" class="coords"></div>
+  <div class="actions">
+    <button type="button" id="iMatch" class="btn primary">Highlight &plusmn;250 ft</button>
+    <button type="button" id="iShare" class="btn">Share spot</button>
+    <a id="iGmaps" class="btn" href="#" target="_blank" rel="noopener">Google Maps</a>
+  </div>
+</section>
+
+<section id="sheet" class="sheet" aria-label="Elevation controls">
+  <div class="sheet-head">
+    <button type="button" id="sheetToggle" class="sheet-toggle" aria-expanded="false" aria-controls="sheetBody">
+      <span class="grip" aria-hidden="true"></span>
+      <span class="brand">Altitude Estate</span>
+      <span id="summary" class="summary"></span>
+    </button>
+    <label class="switch"><input type="checkbox" id="hlOn"><span class="track" aria-hidden="true"></span><span class="sr">Highlight elevation</span></label>
+  </div>
+  <div id="sheetBody" class="sheet-body">
+    <div class="block">
+      <div class="seg" role="tablist" aria-label="Highlight style">
+        <button type="button" role="tab" id="modeRange" aria-controls="paneRange">Range</button>
+        <button type="button" role="tab" id="modeZones" aria-controls="paneZones">Zones</button>
+      </div>
+    </div>
+
+    <div id="paneRange" class="block" role="tabpanel" aria-labelledby="modeRange">
+      <div class="row between">
+        <span class="lbl">Elevation</span>
+        <span class="nums"><input id="minIn" class="num" type="text" inputmode="numeric" aria-label="Lowest elevation in feet"><span class="muted">to</span><input id="maxIn" class="num" type="text" inputmode="numeric" aria-label="Highest elevation in feet"><span class="muted">ft</span></span>
+      </div>
+      <div class="dual">
+        <div class="dual-track"><div id="dualFill" class="dual-fill"></div></div>
+        <input id="rMin" type="range" min="0" max="7000" step="50" aria-label="Lowest elevation">
+        <input id="rMax" type="range" min="0" max="7000" step="50" aria-label="Highest elevation">
+      </div>
+      <div class="chips" id="presets"></div>
+      <div class="row between gap-top"><span class="lbl">Color</span><span class="swatches" id="swatches"></span></div>
+      <p class="legend"><span><i class="k-in"></i>In range</span><span id="steepKey"><i class="k-steep"></i>Right height, too steep</span><span><i class="k-out"></i>Outside, dimmed</span></p>
+    </div>
+
+    <div id="paneZones" class="block" role="tabpanel" aria-labelledby="modeZones" hidden>
+      <div class="row between"><span class="lbl">Zone size</span><div class="seg zw" id="zoneW"></div></div>
+      <div class="zgrid" id="zoneChips"></div>
+      <div class="row"><button type="button" class="linkbtn" id="zAll">All on</button><button type="button" class="linkbtn" id="zNone">All off</button><span class="muted small">Tap a zone to switch it off or on.</span></div>
+    </div>
+
+    <div class="block">
+      <div class="row between"><span class="lbl">Max slope</span><span class="muted small">100% = 45&deg;</span></div>
+      <div class="chips" id="slopeChips"></div>
+      <p class="muted small">Gentler ground means easier house sites, driveways and pasture.</p>
+    </div>
+
+    <div class="block row between">
+      <span class="lbl">Strength</span>
+      <span class="single"><input id="strength" type="range" min="20" max="90" step="5" aria-label="Highlight strength"></span>
+    </div>
+
+    <details class="credits">
+      <summary>Data and credits</summary>
+      <p>Elevation: <a href="https://registry.opendata.aws/terrain-tiles/" target="_blank" rel="noopener">Terrain Tiles on AWS</a> (USGS 3DEP in the US; SRTM and other sources elsewhere). Base maps: USGS The National Map; &copy; OpenStreetMap contributors, &copy; CARTO. Place search: OpenStreetMap Nominatim.</p>
+      <p>Elevation and slope are estimates from public terrain data, not a survey. No accounts and no tracking: your settings stay in this browser.</p>
+      <p>Altitude Estate v1 &middot; PorterTech &middot; <a href="https://github.com/PorterTechnologies/AltitudeEstate" target="_blank" rel="noopener">Source code</a> (AGPL-3.0)</p>
+    </details>
+  </div>
+</section>
+
+<div id="toast" class="toast" role="status" hidden></div>
+<script>/*LEAFLET_JS*/</script>
+<script>/*APP_JS*/</script>
+</body>
+</html>
