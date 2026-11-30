@@ -377,12 +377,89 @@
     }).filter((r) => r.label && validLatLng(r.lat, r.lon));
   }
 
+  /* ---------- homes and land for sale (link-outs, no listings data of our own) ---------- */
+  // The page has no listings feed: these build searches on the listing sites, filtered to the map area.
+  const PROP_KEY = 'altitude-estate:prop:v1';
+  const PTYPES = [['any', 'Any'], ['house', 'Houses'], ['land', 'Land']];
+  const PRICES = [0, 50000, 100000, 150000, 200000, 250000, 300000, 400000, 500000, 750000, 1000000, 1500000, 2000000];
+  const ROOMS = [0, 1, 2, 3, 4, 5];
+  const ACRES = [0, 1, 2, 5, 10, 20, 40, 80];
+  const SQFT_PER_ACRE = 43560;
+  const PDEF = Object.freeze({ type: 'any', pmin: 0, pmax: 0, beds: 0, baths: 0, acres: 0 });
+
+  // Stored filters -> valid filters. 0 means "no limit"; a max at or below the min is dropped.
+  function sanitizeProp(raw) {
+    const f = Object.assign({}, PDEF, raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {});
+    const pick = (v, list) => (list.includes(v) ? v : 0);
+    if (!PTYPES.some(([k]) => k === f.type)) f.type = PDEF.type;
+    f.pmin = pick(f.pmin, PRICES); f.pmax = pick(f.pmax, PRICES);
+    if (f.pmax && f.pmax <= f.pmin) f.pmax = 0;
+    f.beds = pick(f.beds, ROOMS); f.baths = pick(f.baths, ROOMS); f.acres = pick(f.acres, ACRES);
+    if (f.type === 'land') { f.beds = 0; f.baths = 0; }
+    return { type: f.type, pmin: f.pmin, pmax: f.pmax, beds: f.beds, baths: f.baths, acres: f.acres };
+  }
+
+  const money = (n) => (n >= 1e6 ? '$' + (n / 1e6).toString().replace(/\.0$/, '') + 'M' : '$' + Math.round(n / 1000) + 'k');
+  function propLabel(f) {
+    f = sanitizeProp(f);
+    const bits = [f.type === 'house' ? 'Houses' : f.type === 'land' ? 'Land' : 'Homes and land'];
+    if (f.pmin && f.pmax) bits.push(money(f.pmin) + '–' + money(f.pmax));
+    else if (f.pmin) bits.push(money(f.pmin) + '+');
+    else if (f.pmax) bits.push('up to ' + money(f.pmax));
+    if (f.beds) bits.push(f.beds + '+ bd');
+    if (f.baths) bits.push(f.baths + '+ ba');
+    if (f.acres) bits.push(f.acres + '+ ac');
+    return bits.join(' · ');
+  }
+
+  // Zillow search over a map box: b = { west, east, south, north } in degrees, z = map zoom.
+  function zillowUrl(b, z, f) {
+    f = sanitizeProp(f);
+    const fs = {};
+    if (f.pmin || f.pmax) { fs.price = {}; if (f.pmin) fs.price.min = f.pmin; if (f.pmax) fs.price.max = f.pmax; }
+    if (f.beds) fs.beds = { min: f.beds };
+    if (f.baths) fs.baths = { min: f.baths };
+    if (f.acres) fs.lot = { min: f.acres * SQFT_PER_ACRE };
+    const off = (keys) => keys.forEach((k) => { fs[k] = { value: false }; });
+    if (f.type === 'house') off(['tow', 'mf', 'con', 'land', 'apa', 'manu']);
+    if (f.type === 'land') off(['sf', 'tow', 'mf', 'con', 'apa', 'manu']);
+    const r6 = (v) => Math.round(v * 1e6) / 1e6;
+    const state = {
+      isMapVisible: true, isListVisible: true,
+      mapBounds: { west: r6(b.west), east: r6(b.east), south: r6(b.south), north: r6(b.north) },
+      mapZoom: Math.round(num(z, 3, 18, 11)), filterState: fs
+    };
+    return 'https://www.zillow.com/homes/for_sale/?searchQueryState=' + encodeURIComponent(JSON.stringify(state));
+  }
+
+  // Nominatim reverse lookup for the map centre, so Realtor.com gets a ZIP or "City_ST".
+  function reverseUrl(lat, lng) {
+    return 'https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=14&addressdetails=1&lat=' + (+lat).toFixed(5) + '&lon=' + (+lng).toFixed(5);
+  }
+  function parseReverse(j) {
+    const a = j && typeof j === 'object' && j.address && typeof j.address === 'object' ? j.address : null;
+    if (!a || a.country_code !== 'us') return null;
+    const iso = String(a['ISO3166-2-lvl4'] || '');
+    const st = /^US-[A-Z]{2}$/.test(iso) ? iso.slice(3) : '';
+    const zip = /^\d{5}/.test(String(a.postcode || '')) ? String(a.postcode).slice(0, 5) : '';
+    const city = String(a.city || a.town || a.village || a.hamlet || a.county || '').trim();
+    if (!zip && !(city && st)) return null;
+    return { zip, city, st, label: zip ? (city ? city + ', ' + st + ' ' + zip : zip) : city + ', ' + st };
+  }
+  // Realtor.com takes a ZIP or City_ST in the path; filters are set on their page.
+  function realtorUrl(place) {
+    if (!place) return null;
+    const loc = place.zip || (place.city.replace(/[^A-Za-z0-9 .'-]/g, '').trim().replace(/\s+/g, '-') + '_' + place.st);
+    return 'https://www.realtor.com/realestateandhomes-search/' + encodeURIComponent(loc).replace(/%5F/gi, '_');
+  }
+
   return {
     FT, ZMAX, LO_MAX, HI_MAX, GAP, STORE, SW, RAMP, PRESETS, SLOPES, ZW, BASES, DIRS, DEF,
     fmt, hex, num, sanitize, sliderLo, sliderHi, typedLo, typedHi, matchRange,
     rampAt, zoneList, zoneLabel, pack, unpack, buildLUT, classify, renderOverlay,
     decodeTerrarium, encodeTerrarium, tileLat, pixelRes, derive, gradAt, readPoint, aspectName,
     validLatLng, parseLL, parseFt, parseHash, formatHash, shareUrl, gmapsUrl,
-    infoFacts, rangeLabel, summary, nominatimUrl, parseNominatim
+    infoFacts, rangeLabel, summary, nominatimUrl, parseNominatim,
+    PROP_KEY, PTYPES, PRICES, ROOMS, ACRES, PDEF, sanitizeProp, propLabel, money, zillowUrl, reverseUrl, parseReverse, realtorUrl
   };
 });

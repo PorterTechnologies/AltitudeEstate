@@ -157,22 +157,46 @@ def server():
 
 
 @pytest.fixture(scope="session")
-def browser():
+def pw():
     with sync_playwright() as p:
-        b = p.chromium.launch(executable_path=os.environ.get("CHROME") or None, args=["--no-sandbox"])
-        yield b
-        b.close()
+        yield p
+
+
+@pytest.fixture(scope="session")
+def browser(pw):
+    b = pw.chromium.launch(executable_path=os.environ.get("CHROME") or None, args=["--no-sandbox"])
+    yield b
+    b.close()
+
+
+@pytest.fixture(scope="session")
+def webkit(pw):
+    """Safari's engine, for the iPhone profiles. CI installs it next to Chromium."""
+    b = pw.webkit.launch()
+    yield b
+    b.close()
 
 
 @pytest.fixture
-def open_app(browser, server, request):
-    """open_app(path='/index.html', phone=True, dem='/t/', storage=None, wait=True, **context options) -> App"""
+def open_app(browser, server, request, pw):
+    """open_app(path='/index.html', phone=True, dem='/t/', storage=None, wait=True, device=None, **context options) -> App
+
+    device names a Playwright device profile ("iPhone 14", "Pixel 7"); it picks that device's
+    screen, touch and browser engine, so iPhone profiles run in WebKit."""
     opened = []
 
-    def _open(path="/index.html", phone=True, dem="/t/", storage=None, wait=True, nominatim=None, **ctx_kw):
-        kw = dict(PHONE if phone else DESKTOP, locale="en-US")
+    def _open(path="/index.html", phone=True, dem="/t/", storage=None, wait=True, nominatim=None, device=None, **ctx_kw):
+        engine = browser
+        if device:
+            kw = dict(pw.devices[device])
+            if kw.pop("default_browser_type", "chromium") == "webkit":
+                engine = request.getfixturevalue("webkit")
+            phone = bool(kw.get("has_touch"))
+        else:
+            kw = dict(PHONE if phone else DESKTOP)
+        kw["locale"] = "en-US"
         kw.update(ctx_kw)
-        ctx = browser.new_context(**kw)
+        ctx = engine.new_context(**kw)
         ctx.add_init_script(INIT.replace("__DEM__", dem))
         if storage is not None:
             # Only before the first load, so a reload sees what the app itself saved.
