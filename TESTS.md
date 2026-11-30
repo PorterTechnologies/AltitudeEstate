@@ -1,0 +1,151 @@
+# Test cases
+
+113 automated tests: 64 unit tests of the app's logic and build (Node's built-in runner, no dependencies) and 49 browser tests of the built page in headless Chromium at phone and desktop size (Playwright + pytest). CI runs all of them on every pull request and before every publish; a failing test stops the deploy.
+
+The browser tests run against a local server that makes synthetic elevation tiles from a known formula, so readouts are checked against true values, offline. Place search and geolocation are mocked; every other outside request is blocked.
+
+```sh
+npm ci && npm run test:unit                      # 64 unit tests
+pip install -r requirements-dev.txt && python3 -m playwright install chromium
+npm run test:e2e                                  # builds, then 49 browser tests
+```
+
+## Unit tests (`test/unit`)
+
+### Settings, range edits, presets (`settings.test.js`)
+
+| ID | Checks |
+|---|---|
+| U01 | No stored settings gives defaults and marks first run |
+| U02 | Non-object storage (array, number, string) is treated as first run |
+| U03 | Valid stored settings are kept as they were |
+| U04 | Colour names that are not swatches fall back, including prototype keys |
+| U05 | Zone width must be 250, 500 or 1000 |
+| U06 | Switched-off zones are de-duplicated whole zone numbers in range |
+| U07 | Unknown mode and base map fall back to defaults |
+| U08 | Stored range is clamped and kept at least 50 ft wide |
+| U09 | Non-numeric range values fall back to defaults instead of zero |
+| U10 | Slope limit must be one of the offered chips |
+| U11 | Strength is clamped to 20-90 percent |
+| U12 | Highlight and labels are on unless stored as exactly false |
+| U13 | Saved map view is validated and its zoom clamped |
+| U14 | Num() treats null, empty and booleans as missing |
+| U15 | Low slider cannot pass the high end |
+| U16 | High slider cannot go below the low end |
+| U17 | Typing a low value above the high end pushes the high end up |
+| U18 | Typing a high value below the low end pulls the low end down, never below zero |
+| U19 | "Highlight ±250 ft" brackets the reading, snapped to 50 ft |
+| U20 | "Highlight ±250 ft" below sea level still gives a valid range (was hi < lo) |
+| U21 | "Highlight ±250 ft" near Everest stays inside the allowed range |
+| U22 | Presets are contiguous and "4k+" has no 7,000 ft ceiling (was capped at 7,000) |
+
+### Colours, zones, overlay painting (`render.test.js`)
+
+| ID | Checks |
+|---|---|
+| U23 | Colour ramp hits its stops and interpolates between them |
+| U24 | Zone lists cover 0-7,000 ft and end with an open-ended zone |
+| U25 | Pack and unpack round-trip RGBA |
+| U26 | Range highlight on a plain base map is the swatch colour at the chosen strength |
+| U27 | Highlight off on a plain base map draws nothing |
+| U28 | Relief base map shades slopes: sunlit white, shadowed black, flat clear |
+| U29 | Zones: switched-off zones are dimmed, and all-off shows nothing |
+| U30 | Lookup table is large enough for the finest zones and reused when it fits |
+| U31 | Range classes: inside, outside and too steep, with inclusive edges |
+| U32 | Zone classes follow the band, clamp at both ends and add one when too steep |
+| U33 | Deep water and highlight-off pixels are class 0 |
+| U34 | Overlay painter agrees with classify, and blanks missing tiles and off-world rows |
+
+### Elevation decoding, slope and aspect (`terrain.test.js`)
+
+| ID | Checks |
+|---|---|
+| U35 | Terrarium encode/decode round-trips to within 1/256 m, including below sea level |
+| U36 | Tile rows map to the right latitudes |
+| U37 | Pixel size is about 156 km at zoom 0 and about 2.4 m at zoom 15 near the equator |
+| U38 | Flat ground has zero slope and neutral hillshade |
+| U39 | An east-facing plane reads the analytic slope and faces east |
+| U40 | A south-facing plane faces south, a north-west plane faces NW |
+| U41 | Readout interpolates elevation between pixel centres |
+| U42 | Readout clamps at tile edges instead of reading outside |
+| U43 | Cliffs saturate the slope byte at 255 without wrapping |
+| U44 | Compass names wrap correctly around north |
+
+### Coordinates, typed values, shared links, text, search (`parse.test.js`)
+
+| ID | Checks |
+|---|---|
+| U45 | Decimal coordinates with comma, space, semicolon or plus signs |
+| U46 | Hemisphere letters before or after, any case, in either order |
+| U47 | Degrees-minutes-seconds with ASCII or typographic marks |
+| U48 | Things that are not coordinates are left for place search |
+| U49 | Typed elevations accept commas, units, decimals and "k" (decimals used to multiply by 10) |
+| U50 | Typed elevations reject negatives and junk (a minus sign used to be dropped silently) |
+| U51 | Shared links: zoom/lat/lon, with an optional range |
+| U52 | Shared links outside the globe, or with a bad range, are ignored |
+| U53 | Share links round-trip and keep the /vibecoded/AltitudeEstate/ path |
+| U54 | Google Maps hand-off uses six decimals |
+| U55 | Readout text: flat ground, slope with facing, and where it sits against the range |
+| U56 | Readout text in zones mode, including the top zone and below sea level |
+| U57 | Sheet summary for range, open-ended range, zones, highlight off and slope |
+| U58 | Place-search URL is US-only, encoded, and biased to the view |
+| U59 | Place-search results drop rows without a name or position and bad bounding boxes |
+
+### Single-file build, CSP, CARTO key (`build.test.js`)
+
+| ID | Checks |
+|---|---|
+| U60 | Build succeeds and leaves no placeholders behind |
+| U61 | Page is self-contained: no external scripts or styles and no relative asset paths |
+| U62 | CSP allows exactly the inline scripts and styles, by hash |
+| U63 | Without a CARTO key the page builds with an empty key and no placeholder |
+| U64 | A CARTO key is injected exactly once; a malformed key fails the build |
+
+## Browser tests (`test/e2e/test_app.py`)
+
+| ID | Checks |
+|---|---|
+| E01 | Page loads with no script errors or CSP violations, the summary reads 1,800–3,000 ft, and terrain tiles draw |
+| E02 | The Content-Security-Policy really blocks an injected inline script |
+| E03 | The page works under /vibecoded/AltitudeEstate/ and a shared link keeps that path |
+| E04 | Desktop: the panel starts open and zoom buttons show |
+| E05 | The first-visit tip shows once, not after a reload |
+| E06 | Tapping a spot reads elevation within 1 m, slope within 1.5 points and facing within 5° of the true terrain (3 places: massif flank, plateau, ridge-and-valley) |
+| E07 | The spot card says where the spot sits against the range and links to Google Maps safely |
+| E08 | "Highlight ±250 ft" brackets the tapped spot |
+| E09 | The close button and Escape close the spot card |
+| E10 | "Share spot" copies a link with the spot and the range |
+| E11 | Tapping the coordinates copies them |
+| E12 | The bottom sheet opens and closes, with aria-expanded kept in step |
+| E13 | The low slider cannot pass the high one |
+| E14 | Typed "2.5k" sets 2,500 ft; junk puts the old value back |
+| E15 | A typed decimal (3200.5) is rounded, not multiplied by ten |
+| E16 | Typing a high end below the low end pulls the low end down |
+| E17 | The 4k+ preset has no ceiling and reads "4,000+ ft" |
+| E18 | A colour swatch changes the highlight colour |
+| E19 | The strength slider is saved |
+| E20 | The highlight switch turns the colouring off |
+| E21 | The overlay paints the range colour everywhere for 0–29,050 ft and nowhere for 20,000+ ft |
+| E22 | Zones: a chip switches one off, All off and All on work, and the summary counts them |
+| E23 | Changing zone size rebuilds the list (250 ft gives 29 zones, ending 7,000+) |
+| E24 | A slope limit shows the too-steep key and the low-zoom hint, which clears when zoomed in |
+| E25 | Layers: switch to USGS topo; a tap outside closes the menu without opening a spot |
+| E26 | Slope, colour and range survive a reload |
+| E27 | Corrupt saved settings (not JSON, bad values, an array) fall back to defaults with no errors (3 cases) |
+| E28 | A shared link opens the spot at its zoom |
+| E29 | A shared link with a range applies the range and says so |
+| E30 | A shared link off the globe is ignored |
+| E31 | Changing the link while the page is open moves to the new spot |
+| E32 | Coordinate search goes straight to the spot with no place lookup (decimal, N/W letters, degrees-minutes: 3 cases) |
+| E33 | Place search lists results and picking one moves the map there |
+| E34 | Search results work from the keyboard (arrows and Enter) |
+| E35 | Search explains "No matches" and a search outage (2 cases) |
+| E36 | Escape and the clear button close search results |
+| E37 | An elevation outage shows a warning and "No elevation data here" |
+| E38 | "My location" moves the map to the device position |
+| E39 | A blocked location permission explains itself |
+| E40 | Every button, input and link has an accessible name; lang, live region and status role are set |
+| E41 | Visible touch targets are at least 44 px |
+| E42 | The Range/Zones tabs always have exactly one selected |
+
+Parametrised tests count once per case: E06 ×3, E27 ×3, E32 ×3, E35 ×2, so 42 test functions make 49 browser test cases.

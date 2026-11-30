@@ -1,6 +1,6 @@
 {
   "name": "altitude-estate",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "description": "Find land by elevation: a phone-first map that highlights elevation ranges and gentle slopes.",
   "homepage": "https://portertech.llc/vibecoded/AltitudeEstate/",
@@ -11,9 +11,15 @@
   "license": "AGPL-3.0-or-later",
   "author": "Porter Tech LLC",
   "scripts": {
-    "build": "python3 build.py"
+    "build": "python3 build.py",
+    "test:unit": "node --test test/unit/*.test.js",
+    "test:e2e": "python3 build.py && python3 -m pytest test/e2e",
+    "test": "npm run test:unit && npm run test:e2e"
   },
   "dependencies": {
     "leaflet": "1.9.4"
+  },
+  "engines": {
+    "node": ">=22"
   }
 }

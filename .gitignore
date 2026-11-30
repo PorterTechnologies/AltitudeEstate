@@ -3,3 +3,4 @@ dist/
 test/shots/
 __pycache__/
 *.pyc
+.pytest_cache/
