@@ -58,8 +58,10 @@ def build(carto_key="", out=None):
     app_js = app_js.replace("__CARTO_KEY__", carto_key)
     parts = {
         "/*LEAFLET_CSS*/": read(LEAF / "leaflet.css"),
-        "/*APP_CSS*/": read(ROOT / "src/app.css"),
+        # Porter Tech theme kit (src/pt-theme.*, copies of PorterTechnologies/vibecoded theme/) goes first.
+        "/*APP_CSS*/": read(ROOT / "src/pt-theme.css") + read(ROOT / "src/app.css"),
         "/*LEAFLET_JS*/": leaflet_js,
+        "/*PT_THEME_JS*/": read(ROOT / "src/pt-theme.js"),
         "/*CORE_JS*/": read(ROOT / "src/core.js"),
         "/*APP_JS*/": app_js,
     }

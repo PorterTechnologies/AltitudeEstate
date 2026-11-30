@@ -38,7 +38,16 @@ jobs:
       - name: Build without a key
         run: python build.py
       - name: Browser tests
-        run: python -m pytest test/e2e -v
+        run: SHOTS_DIR=theme-shots python -m pytest test/e2e -v
+      - name: Save light and dark screenshots
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v6
+        with:
+          name: screenshots
+          path: theme-shots/
+          retention-days: 3
+          if-no-files-found: ignore
       - name: Keep failure screenshots
         if: failure()
         continue-on-error: true
