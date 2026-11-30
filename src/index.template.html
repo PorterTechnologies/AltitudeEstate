@@ -6,8 +6,8 @@
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="/*CSP*/">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0d1216">
-<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0e0e0e">
+<meta name="color-scheme" content="dark light">
 <title>Altitude Estate</title>
 <meta name="description" content="Find land by elevation: highlight elevation ranges and gentle slopes on a live terrain map.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230d1216'/%3E%3Cpath d='M3 25 12 11l5 7 4-5 8 12Z' fill='%23ff4fb8'/%3E%3C/svg%3E">
@@ -35,11 +35,12 @@
   <button type="button" id="btnLocate" class="fab" aria-label="Show my location">
     <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>
   </button>
+  <button type="button" class="fab pt-toggle" data-pt-toggle data-next="light" aria-label="Switch to light theme" title="Switch to light theme"><svg class="pt-sun" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="4.5"/><path d="M12 2v2.5M12 19.5V22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M2 12h2.5M19.5 12H22M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/></svg><svg class="pt-moon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20.5 14.6A8.5 8.5 0 0 1 9.4 3.5a8.5 8.5 0 1 0 11.1 11.1z"/></svg></button>
 </div>
 
 <div id="layersPop" class="pop" role="dialog" aria-label="Map layers" hidden>
   <h2>Base map</h2>
-  <label class="opt"><input type="radio" name="base" value="relief" id="baseRelief"> Relief, dark</label>
+  <label class="opt"><input type="radio" name="base" value="relief" id="baseRelief"> Relief</label>
   <label class="opt"><input type="radio" name="base" value="topo" id="baseTopo"> USGS topo</label>
   <label class="opt"><input type="radio" name="base" value="sat" id="baseSat"> Satellite</label>
   <h2 id="onTop">On top</h2>
@@ -60,6 +61,7 @@
 
 <section id="sheet" class="sheet" aria-label="Elevation controls">
   <div class="sheet-head">
+    <a class="pt-home" href="https://portertech.llc/vibecoded/" aria-label="All Porter Tech apps"><span class="pt-mark" aria-hidden="true"></span></a>
     <button type="button" id="sheetToggle" class="sheet-toggle" aria-expanded="false" aria-controls="sheetBody">
       <span class="grip" aria-hidden="true"></span>
       <span class="brand">Altitude Estate</span>
@@ -111,14 +113,15 @@
       <summary>Data and credits</summary>
       <p>Elevation: <a href="https://registry.opendata.aws/terrain-tiles/" target="_blank" rel="noopener">Terrain Tiles on AWS</a> (USGS 3DEP in the US; SRTM and other sources elsewhere). Base maps: USGS The National Map; &copy; OpenStreetMap contributors, &copy; CARTO. Place search: OpenStreetMap Nominatim.</p>
       <p>Elevation and slope are estimates from public terrain data, not a survey. No accounts and no tracking: your settings stay in this browser.</p>
-      <p>Altitude Estate v1.1 &middot; PorterTech &middot; <a href="https://github.com/PorterTechnologies/AltitudeEstate" target="_blank" rel="noopener">Source code</a> (AGPL-3.0)</p>
+      <p>Altitude Estate v1.1 &middot; <a href="https://portertech.llc/vibecoded/">Porter Tech apps</a> &middot; <a href="https://github.com/PorterTechnologies/AltitudeEstate" target="_blank" rel="noopener">Source code</a> (AGPL-3.0)</p>
     </details>
   </div>
 </section>
 
 <div id="toast" class="toast" role="status" hidden></div>
 <script>/*LEAFLET_JS*/</script>
-<script>/*CORE_JS*/
+<script>/*PT_THEME_JS*/
+/*CORE_JS*/
 /*APP_JS*/</script>
 </body>
 </html>

@@ -147,5 +147,10 @@ npm run test:e2e                                  # builds, then 49 browser test
 | E40 | Every button, input and link has an accessible name; lang, live region and status role are set |
 | E41 | Visible touch targets are at least 44 px |
 | E42 | The Range/Zones tabs always have exactly one selected |
+| E43 | The panels follow the system light/dark setting until the theme button is pressed |
+| E44 | The theme button switches light/dark, saves the choice and keeps it after a reload, at phone and desktop sizes (2 cases) |
+| E45 | A saved theme choice beats the system setting, and the theme button works from the keyboard |
+| E46 | With a CARTO key the base map and place names switch between CARTO's dark and light styles with the theme |
+| E47 | The Porter Tech mark links to the app directory and is a 44 px tap target |
 
-Parametrised tests count once per case: E06 ×3, E27 ×3, E32 ×3, E35 ×2, so 42 test functions make 49 browser test cases.
+Parametrised tests count once per case: E06 ×3, E27 ×3, E32 ×3, E35 ×2, E44 ×2, so 47 test functions make 55 browser test cases.

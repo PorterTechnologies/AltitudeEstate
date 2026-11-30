@@ -12,7 +12,7 @@ Built for families scouting rural property, where elevation shapes the climate a
 - **Zones:** colour the map in 250, 500 or 1,000 ft bands, and switch bands on or off.
 - **Max slope:** keep only ground gentler than 30, 20, 15, 10 or 5 percent.
 - **Tap a spot:** elevation in feet and metres, slope, which way the ground faces, a shareable link (it carries your elevation range too), tap-to-copy coordinates, and a hand-off to Google Maps.
-- **Get around:** search places or paste coordinates in any common form (`35.6, -83.3`, `35.6N 83.3W`, `35°36'N 83°18'W`), show your location, and switch between dark relief, USGS topo and satellite base maps.
+- **Get around:** search places or paste coordinates in any common form (`35.6, -83.3`, `35.6N 83.3W`, `35°36'N 83°18'W`), show your location, and switch between relief, USGS topo and satellite base maps. A sun/moon button switches the Porter Tech light and dark theme.
 - **Type it your way:** elevation boxes take `1,800`, `2.5k` or `900m`.
 
 ## Privacy
@@ -53,7 +53,7 @@ npm run test:e2e                                    # builds, then runs the brow
 
 Every pull request and push runs the tests in [`.github/workflows/site.yml`](.github/workflows/site.yml). A push to `main` then builds the page and force-pushes `index.html` and `LICENSE` to the `site` branch, but only if every test passed. WordPress.com deploys the `site` branch to `/vibecoded/AltitudeEstate/` on portertech.llc.
 
-The dark relief base map and its place names come from CARTO, which needs a free key ([request one](https://carto.com/basemaps/apikey) and restrict it to your domain). Store it as the repository secret `CARTO_KEY` and the build injects it. Without a key, the relief view shows shaded terrain only; the USGS topo and satellite views need no key.
+The relief base map and its place names come from CARTO (its dark or light style, matching the theme), which needs a free key ([request one](https://carto.com/basemaps/apikey) and restrict it to your domain). Store it as the repository secret `CARTO_KEY` and the build injects it. Without a key, the relief view shows shaded terrain only; the USGS topo and satellite views need no key.
 
 ## Roadmap
 

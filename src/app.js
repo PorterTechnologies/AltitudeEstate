@@ -119,19 +119,25 @@
   labelPane.style.zIndex = 380;
   labelPane.style.pointerEvents = 'none';
 
-  // CARTO's dark base map and place names need a free key, injected at build time from the CARTO_KEY
+  // CARTO's base map and place names need a free key, injected at build time from the CARTO_KEY
   // repository secret. Without one, the relief view shows shaded terrain alone and place names are hidden.
+  // The CARTO style follows the Porter Tech light/dark theme (PTTheme, from pt-theme.js).
   const BUILT_CARTO_KEY = '__CARTO_KEY__';
   const cartoKey = CFG.cartoKey || (BUILT_CARTO_KEY.indexOf('__') === 0 ? '' : BUILT_CARTO_KEY);
+  const cartoTone = () => (typeof PTTheme !== 'undefined' && PTTheme.current() === 'light' ? 'light' : 'dark');
   const cartoUrl = (style) => 'https://basemaps.cartocdn.com/rastertiles/' + style + '/{z}/{x}/{y}{r}.png?key=' + encodeURIComponent(cartoKey);
   const CARTO = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>';
   const USGS = '<a href="https://www.usgs.gov/programs/national-geospatial-program/national-map">USGS The National Map</a>';
   const BASES = {
-    relief: cartoKey ? L.tileLayer(cartoUrl('dark_nolabels'), { maxNativeZoom: 19, attribution: CARTO }) : null,
+    relief: cartoKey ? L.tileLayer(cartoUrl(cartoTone() + '_nolabels'), { maxNativeZoom: 19, attribution: CARTO }) : null,
     topo: L.tileLayer('https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/{z}/{y}/{x}', { maxNativeZoom: 16, attribution: USGS }),
     sat: L.tileLayer('https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryTopo/MapServer/tile/{z}/{y}/{x}', { maxNativeZoom: 16, attribution: USGS })
   };
-  const labels = cartoKey ? L.tileLayer(cartoUrl('dark_only_labels'), { pane: 'labels', maxNativeZoom: 19, attribution: CARTO }) : null;
+  const labels = cartoKey ? L.tileLayer(cartoUrl(cartoTone() + '_only_labels'), { pane: 'labels', maxNativeZoom: 19, attribution: CARTO }) : null;
+  document.addEventListener('pt-themechange', () => {
+    if (BASES.relief) BASES.relief.setUrl(cartoUrl(cartoTone() + '_nolabels'));
+    if (labels) labels.setUrl(cartoUrl(cartoTone() + '_only_labels'));
+  });
 
   /* Elevation overlay: one canvas covering the view plus a margin, drawn from the cached DEM tiles.
      A single canvas has no tile seams, and recolouring it on a slider drag is one pass over the pixels. */
