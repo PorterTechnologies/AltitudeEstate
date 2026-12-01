@@ -20,7 +20,10 @@ LEAF = ROOT / "node_modules/leaflet/dist"
 KEY_RE = re.compile(r"[A-Za-z0-9._~:=+/-]{8,300}")
 
 # Hosts the page talks to. 'self' in connect-src lets the local test server stand in for the DEM host.
-IMG_HOSTS = ["https://basemaps.cartocdn.com", "https://basemap.nationalmap.gov"]
+# The map-feature hosts must match OVERLAY_HOSTS in src/core.js (a unit test checks they do).
+IMG_HOSTS = ["https://basemaps.cartocdn.com", "https://basemap.nationalmap.gov",
+             "https://tigerweb.geo.census.gov", "https://earthquake.usgs.gov", "https://apps.fs.usda.gov",
+             "https://services.arcgis.com", "https://hazards.fema.gov"]
 # The parcel hosts must match PARCEL_HOSTS in src/core.js (a unit test checks they do).
 CONNECT_HOSTS = ["https://s3.amazonaws.com", "https://nominatim.openstreetmap.org",
                  "https://services1.arcgis.com", "https://geoviewer.cot.tn.gov", "https://gis.limestonecounty-al.gov"]

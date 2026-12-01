@@ -46,6 +46,28 @@ def parcel_source(path="/parcels/test", max=1000, fields=PARCEL_FIELDS):
             "linkHost: 'assessment.cot.tn.gov', credit: 'Test' }" % (json.dumps(path), max, json.dumps(fields)))
 
 
+# Map-feature (overlay) services. Their image requests are answered with a small stand-in PNG and
+# recorded, so tests can check what the page asked for without reaching the real services.
+OVERLAY_HOSTS = ("https://tigerweb.geo.census.gov/", "https://earthquake.usgs.gov/", "https://apps.fs.usda.gov/",
+                 "https://services.arcgis.com/", "https://hazards.fema.gov/",
+                 "https://basemap.nationalmap.gov/arcgis/rest/services/USGSHydroCached/")
+
+
+def _png(w, h, rgba):
+    """A plain one-colour RGBA PNG."""
+    import struct
+    import zlib
+
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xffffffff)
+    raw = b"".join(b"\x00" + bytes(rgba) * w for _ in range(h))
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
+
+
+STAND_IN_PNG = _png(8, 8, (153, 153, 153, 255))
+
+
 def analytic(lat, lon):
     """True elevation (m), slope (%) and downhill aspect (deg) of the synthetic terrain."""
     e = float(elev_m(lat, lon))
@@ -62,7 +84,7 @@ class App:
 
     def __init__(self, page, base, phone):
         self.page, self.base, self.phone = page, base, phone
-        self.errors, self.searches = [], []
+        self.errors, self.searches, self.overlay_hits = [], [], []
         self.nominatim = None      # callable(url) -> (status, json body)
 
     # -- network --
@@ -70,6 +92,9 @@ class App:
         url = route.request.url
         if url.startswith(self.base):
             return route.continue_()
+        if url.startswith(OVERLAY_HOSTS):
+            self.overlay_hits.append(url)
+            return route.fulfill(status=200, content_type="image/png", body=STAND_IN_PNG)
         if url.startswith("https://nominatim.openstreetmap.org/") and self.nominatim:
             self.searches.append(url)
             status, body = self.nominatim(url)

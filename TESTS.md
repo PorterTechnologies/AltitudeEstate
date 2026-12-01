@@ -1,13 +1,13 @@
 # Test cases
 
-242 automated tests: 140 unit tests of the app's logic, listing feeds and build (Node's built-in runner, no dependencies) and 102 browser test cases of the built page (Playwright + pytest): 71 in headless Chromium at phone and desktop size, and 31 phone cases on an Android profile (Chromium) and iPhone profiles (WebKit, Safari's engine). CI runs all of them on every pull request and before every publish; a failing test stops the deploy.
+275 automated tests: 159 unit tests of the app's logic, listing feeds and build (Node's built-in runner, no dependencies) and 116 browser test cases of the built page (Playwright + pytest): 83 in headless Chromium at phone and desktop size, and 33 phone cases on an Android profile (Chromium) and iPhone profiles (WebKit, Safari's engine). CI runs all of them on every pull request and before every publish; a failing test stops the deploy.
 
 The browser tests run against a local server that makes synthetic elevation tiles from a known formula, and a grid of square test lots from a fake parcel service, so readouts and lot scores are checked against true values, offline. Place search and geolocation are mocked; every other outside request is blocked.
 
 ```sh
-npm ci && npm run test:unit                      # 140 unit tests
+npm ci && npm run test:unit                      # 159 unit tests
 pip install -r requirements-dev.txt && python3 -m playwright install chromium webkit
-npm run test:e2e                                  # builds, then 102 browser test cases
+npm run test:e2e                                  # builds, then 116 browser test cases
 ```
 
 ## Unit tests (`test/unit`)
@@ -196,6 +196,30 @@ Fixtures are in `test/fixtures/reso`: OData pages (with a same-origin next link,
 
 The RESO reference server workflow (`reso-reference.yml`) also runs `tools/ingest.mjs` against the seeded reference server in string and enum-type modes and checks the output with `test/reso_reference_check.mjs`. Those runs are not counted above.
 
+### Map features: state and county lines, water, faults, forests, public land, flood zones (`overlays.test.js`)
+
+| ID | Checks |
+|---|---|
+| U141 | Every feature has a unique id, a label, an https service, a credit link and a sane zoom |
+| U142 | Fills stack underneath and lines on top |
+| U143 | The host list names exactly the origins the features load from |
+| U144 | `build.py` allows every feature host in `img-src` |
+| U145 | Tile box: zoom 0 is the whole web-Mercator world |
+| U146 | Tile box: zoom 1 splits the world into quarters, rows counted from the top |
+| U147 | Tile box: a zoom-12 tile in Tennessee is 9.78 km square and holds its own corner |
+| U148 | A drawn feature asks the MapServer export for one transparent 256-px PNG per tile |
+| U149 | On high-density screens a drawn feature asks for 512 px at 192 dpi, same box |
+| U150 | A cached feature fills in z/y/x and ignores screen density |
+| U151 | County, forest and flood layers point at the right service layers |
+| U152 | Public land is upscaled past zoom 9, where its tile cache ends |
+| U153 | Flood zones only draw at street scale; the hint names them until then |
+| U154 | Settings: map features default to off |
+| U155 | Settings: stored map features keep known ids once each and drop anything else |
+| U156 | Settings never share the default list |
+| U157 | Looking up a feature by id finds each one and nothing else |
+| U158 | The built page allows the feature hosts in `img-src` only, not `connect-src` |
+| U159 | The zoom hint names everything that waits on zoom, such as "property lines and flood zones" |
+
 ## Browser tests (`test/e2e/test_app.py`)
 
 | ID | Checks |
@@ -295,3 +319,22 @@ Run against a fake parcel service on the test server: a grid of 0.002-degree squ
 | P15 | A dead parcel service says so without breaking the map |
 | P16 | The light theme redraws outlines in a dark line colour |
 | P17 | On a phone (Pixel 7 and iPhone 14), a tapped lot's card fits the screen with a full-size Zillow button |
+
+## Map-feature tests (`test/e2e/test_overlays.py`)
+
+The services' image requests are answered with a stand-in PNG, so these check what the page asks for, where the images land and how the menu behaves, offline.
+
+| ID | Checks |
+|---|---|
+| O01 | The layers menu lists seven features, all off, and nothing loads |
+| O02 | State lines load as export tiles for the view, with the right box and layers |
+| O03 | A phone asks for sharp 512-px tiles at 192 dpi |
+| O04 | Turning a feature off removes it, and the choice is remembered after a reload |
+| O05 | Water and public land use cached tiles; public land stops at its zoom-9 cache and is see-through |
+| O06 | Flood zones wait for street zoom (14) and the hint names them, with property lines, until then |
+| O07 | Features sit above the elevation colours and below the property lines, and taps pass through them |
+| O08 | Tapping the map through state and county lines still reads the ground |
+| O09 | State and county lines are retinted for the dark and the light theme (2 cases) |
+| O10 | The theme button retints features that are already on |
+| O11 | All seven at once load from each service, show their credits and break no policy |
+| O12 | On a phone (Pixel 7 and iPhone 14) the whole menu fits or scrolls (2 cases) |
