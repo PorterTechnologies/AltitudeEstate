@@ -27,13 +27,23 @@ DESKTOP = dict(viewport={"width": 1280, "height": 800}, device_scale_factor=1)
 # Runs before the page's own scripts: point the DEM at the local server, record CSP violations and
 # copies, and hide the Web Share API so "Share spot" takes the copy-link path.
 INIT = """
-window.AE_CONFIG = { demUrl: location.origin + '__DEM__{z}/{x}/{y}.png' };
+window.AE_CONFIG = { demUrl: location.origin + '__DEM__{z}/{x}/{y}.png', parcelSources: __PARCELS__ };
 window.__csp = [];
 window.__copied = [];
 document.addEventListener('securitypolicyviolation', (e) => window.__csp.push(e.violatedDirective + ' ' + e.blockedURI));
 Object.defineProperty(navigator, 'share', { value: undefined, configurable: true });
 Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (t) => { window.__copied.push(String(t)); } }, configurable: true });
 """
+
+
+# One synthetic parcel layer over the test terrain (east Tennessee), served by tileserver.py.
+PARCEL_FIELDS = {"owner": "OWNER", "addr": "ADDRESS", "acres": "DEEDAC", "pid": "PARCELID", "county": "COUNTY_NAME", "link": "LINK"}
+
+
+def parcel_source(path="/parcels/test", max=1000, fields=PARCEL_FIELDS):
+    """JS source for one entry of AE_CONFIG.parcelSources (its url is on the test server)."""
+    return ("{ id: 'test', state: 'TN', url: location.origin + %s, bbox: [-85.0, 35.0, -82.0, 36.5], max: %d, fields: %s, "
+            "linkHost: 'assessment.cot.tn.gov', credit: 'Test' }" % (json.dumps(path), max, json.dumps(fields)))
 
 
 def analytic(lat, lon):
@@ -179,13 +189,14 @@ def webkit(pw):
 
 @pytest.fixture
 def open_app(browser, server, request, pw):
-    """open_app(path='/index.html', phone=True, dem='/t/', storage=None, wait=True, device=None, **context options) -> App
+    """open_app(path='/index.html', phone=True, dem='/t/', storage=None, wait=True, device=None, parcels=None, **context options) -> App
 
     device names a Playwright device profile ("iPhone 14", "Pixel 7"); it picks that device's
-    screen, touch and browser engine, so iPhone profiles run in WebKit."""
+    screen, touch and browser engine, so iPhone profiles run in WebKit. parcels is the JS for one
+    parcel source (see parcel_source); the default is the synthetic grid on the test server."""
     opened = []
 
-    def _open(path="/index.html", phone=True, dem="/t/", storage=None, wait=True, nominatim=None, device=None, **ctx_kw):
+    def _open(path="/index.html", phone=True, dem="/t/", storage=None, wait=True, nominatim=None, device=None, parcels=None, **ctx_kw):
         engine = browser
         if device:
             kw = dict(pw.devices[device])
@@ -197,7 +208,7 @@ def open_app(browser, server, request, pw):
         kw["locale"] = "en-US"
         kw.update(ctx_kw)
         ctx = engine.new_context(**kw)
-        ctx.add_init_script(INIT.replace("__DEM__", dem))
+        ctx.add_init_script(INIT.replace("__DEM__", dem).replace("__PARCELS__", "[" + (parcels or parcel_source()) + "]"))
         if storage is not None:
             # Only before the first load, so a reload sees what the app itself saved.
             ctx.add_init_script(

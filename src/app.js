@@ -118,6 +118,9 @@
   const labelPane = map.createPane('labels');
   labelPane.style.zIndex = 380;
   labelPane.style.pointerEvents = 'none';
+  const parcelPane = map.createPane('parcels');   // property lines: above the elevation colours, below place names
+  parcelPane.style.zIndex = 360;
+  parcelPane.style.pointerEvents = 'none';
 
   // CARTO's base map and place names need a free key, injected at build time from the CARTO_KEY
   // repository secret. Without one, the relief view shows shaded terrain alone and place names are hidden.
@@ -226,6 +229,224 @@
   });
   const terrain = new TerrainLayer();
 
+  /* ---------- property lines: public parcel maps, each lot coloured by how much of it the highlight covers ---------- */
+  // Lots come from keyless public county/state parcel services (see PARCEL_SOURCES in core.js), fetched per
+  // web-map cell and cached. Each lot's ground is sampled from the same elevation tiles as the overlay, so a
+  // lot reads 'in' when at least half of it is in the band, 'part' when some is, and 'out' when none is.
+  const PSRC = Array.isArray(CFG.parcelSources) ? CFG.parcelSources : C.PARCEL_SOURCES;
+  const PDZ = Math.min(CFG.demMaxZoom, 14);   // one DEM zoom for scoring, so a lot scores the same at any map zoom
+  const parcelRenderer = L.canvas({ pane: 'parcels', padding: 0.3 });
+  const parcelGroup = L.layerGroup();
+  const parcels = new Map();   // lot key -> { p, layer, cells, e, sl, band, tier, sk }
+  const pcells = new Map();    // source/z/x/y -> { keys, kids, state, t }
+  const MAXCELLS = 160;
+  let pLoading = 0, pTimer = 0, viewIds = [], selKey = '', scoring = false, restyleRaf = 0;
+
+  const viewBox = () => { const b = map.getBounds(); return [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()]; };
+  const parcelsCovered = () => C.parcelSourcesFor(viewBox(), PSRC).length > 0;
+  const parcelsActive = () => S.parcels && map.getZoom() >= C.PARCEL_MIN_ZOOM;
+  const lightTheme = () => typeof PTTheme !== 'undefined' && PTTheme.current() === 'light';
+  const cellId = (src, c) => src.id + '/' + c.z + '/' + c.x + '/' + c.y;
+
+  function parcelStyle(t, sel) {
+    const hl = hex(SW[S.color]), line = lightTheme() ? '#3b4656' : '#e6edf5';
+    if (sel) return { stroke: true, color: lightTheme() ? '#0b1220' : '#ffffff', weight: 3, opacity: 1, fill: true, fillColor: hl, fillOpacity: 0.2, dashArray: null };
+    if (S.pOnly && S.hl && t !== 'in') return { stroke: false, fill: false, dashArray: null };
+    if (t === 'in') return { stroke: true, color: hl, weight: 2.5, opacity: 1, fill: true, fillColor: hl, fillOpacity: 0.14, dashArray: null };
+    if (t === 'part') return { stroke: true, color: hl, weight: 1.5, opacity: 0.9, fill: false, dashArray: '5 4' };
+    if (t === 'out') return { stroke: true, color: line, weight: 0.8, opacity: 0.4, fill: false, dashArray: null };
+    return { stroke: true, color: line, weight: 1, opacity: 0.75, fill: false, dashArray: null };
+  }
+
+  // Show or hide the layer for the current zoom and setting, then fetch what the view needs after a short pause.
+  function updateParcels() {
+    clearTimeout(pTimer);
+    if (!parcelsActive()) {
+      if (map.hasLayer(parcelGroup)) map.removeLayer(parcelGroup);
+      if (selKey) setSel('');
+      viewIds = [];
+      syncParcelText();
+      return;
+    }
+    if (!map.hasLayer(parcelGroup)) parcelGroup.addTo(map);
+    pTimer = setTimeout(loadView, 350);
+    syncParcelText();
+  }
+  function loadView() {
+    if (!parcelsActive()) return;
+    const want = C.cellsFor(viewBox(), C.CELL_Z).slice(0, 30);
+    viewIds = [];
+    for (const src of C.parcelSourcesFor(viewBox(), PSRC)) {
+      for (const c of want) {
+        if (!C.parcelSourcesFor(C.cellBox(c), [src]).length) continue;
+        viewIds.push(cellId(src, c));
+        loadCell(src, c);
+      }
+    }
+    evictCells();
+    syncParcelText();
+  }
+  function touchCell(id) {
+    const r = pcells.get(id);
+    if (!r) return;
+    pcells.delete(id); pcells.set(id, r);
+    for (const k of r.kids) touchCell(k);
+  }
+  function loadCell(src, c) {
+    const id = cellId(src, c), have = pcells.get(id);
+    if (have && (have.state !== 'fail' || Date.now() - have.t < 30000)) { touchCell(id); return; }
+    const rec = { keys: [], kids: [], state: 'loading', t: Date.now() };
+    pcells.set(id, rec);
+    pLoading++;
+    fetch(C.parcelQueryUrl(src, C.cellBox(c)), { credentials: 'omit' })
+      .then((res) => { if (!res.ok) throw new Error('HTTP ' + res.status); return res.json(); })
+      .then((j) => {
+        const { list, more } = C.parseParcels(j, src);
+        rec.state = 'ok';
+        if (pcells.get(id) !== rec) return;   // dropped from the cache while loading
+        for (const p of list) addParcel(p, id, rec);
+        // The service caps how many lots one answer holds; a dense cell is split into four smaller ones.
+        if (more && c.z < 17) {
+          for (const [dx, dy] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
+            const k = { x: c.x * 2 + dx, y: c.y * 2 + dy, z: c.z + 1 };
+            rec.kids.push(cellId(src, k));
+            loadCell(src, k);
+          }
+        }
+        scoreSoon();
+      })
+      .catch(() => { rec.state = 'fail'; rec.t = Date.now(); })
+      .finally(() => { pLoading--; syncParcelText(); });
+  }
+  function addParcel(p, id, rec) {
+    rec.keys.push(p.key);
+    let q = parcels.get(p.key);
+    if (q) { q.cells.add(id); return; }
+    const ll = p.polys.map((poly) => poly.map((r) => r.map(([x, y]) => [y, x])));
+    const layer = L.polygon(ll.length === 1 ? ll[0] : ll, Object.assign({ pane: 'parcels', renderer: parcelRenderer, interactive: false }, parcelStyle('plain', false)));
+    q = { p, layer, cells: new Set([id]), e: null, sl: null, band: null, tier: 'plain', sk: 'plain' };
+    parcels.set(p.key, q);
+    parcelGroup.addLayer(layer);
+  }
+  // Keep the cache bounded: drop the cells used longest ago, and any lot no remaining cell holds.
+  function evictCells() {
+    const keep = new Set(viewIds);
+    for (const [id, r] of pcells) {
+      if (pcells.size <= MAXCELLS) break;
+      if (r.state === 'loading' || keep.has(id)) continue;
+      pcells.delete(id);
+      for (const k of r.keys) {
+        const q = parcels.get(k);
+        if (q && q.cells.delete(id) && !q.cells.size && k !== selKey) { parcelGroup.removeLayer(q.layer); parcels.delete(k); }
+      }
+    }
+  }
+
+  // Read the elevation and slope under each new lot's sample points, grouped by DEM tile.
+  function scoreSoon() {
+    if (scoring) return;
+    scoring = true;
+    setTimeout(() => { scoring = false; scoreParcels(); }, 0);
+  }
+  function scoreParcels() {
+    const n = 1 << PDZ, W = 256 * n, byTile = new Map(), batch = [];
+    for (const q of parcels.values()) {
+      if (q.e) continue;
+      batch.push(q);
+      const pts = C.parcelSamples(q.p, 120);
+      q.e = new Float32Array(pts.length).fill(NaN);
+      q.sl = new Uint8Array(pts.length);
+      pts.forEach(([lng, lat], i) => {
+        const sn = Math.sin(lat * Math.PI / 180);
+        const wx = (lng + 180) / 360 * W, wy = (0.5 - Math.log((1 + sn) / (1 - sn)) / (4 * Math.PI)) * W;
+        const tx = Math.floor(wx / 256), ty = Math.floor(wy / 256), k = tx + '/' + ty;
+        let list = byTile.get(k);
+        if (!list) byTile.set(k, list = { tx, ty, pts: [] });
+        list.pts.push([q, i, Math.min(255, Math.floor(wx) - tx * 256), Math.min(255, Math.floor(wy) - ty * 256)]);
+      });
+    }
+    if (!byTile.size) return;
+    Promise.all([...byTile.values()].map((t) => getDem(PDZ, t.tx, t.ty).then((d) => {
+      for (const [q, i, px, py] of t.pts) { const o = py * 256 + px; q.e[i] = d.elev[o] * C.FT; q.sl[i] = d.slope[o]; }
+    }, () => {}))).then(() => { for (const q of batch) q.sig = null; restyleParcels(); });
+  }
+
+  function restyleSoon() {
+    if (restyleRaf) return;
+    restyleRaf = requestAnimationFrame(() => { restyleRaf = 0; restyleParcels(); });
+  }
+  function restyleParcels() {
+    const theme = lightTheme() ? 'l' : 'd', sig = (S.hl ? 1 : 0) + S.mode + S.lo + '-' + S.hi + S.slope + S.zoneW + S.zonesOff.join('.');
+    for (const q of parcels.values()) {
+      if (q.sig !== sig) { q.sig = sig; q.band = q.e ? C.parcelBand(q.e, q.sl, S) : null; q.tier = C.parcelTier(q.band); }
+      const sel = q.p.key === selKey, sk = q.tier + (S.pOnly ? 'o' : '') + (sel ? 's' : '') + S.color + theme;
+      if (q.sk !== sk) { q.sk = sk; q.layer.setStyle(parcelStyle(q.tier, sel)); }
+    }
+    if (selKey) renderLot();
+    syncParcelText();
+  }
+  // Lots whose outline touches the view, and how many of those the highlight mostly covers.
+  function viewCounts() {
+    const [w, s, e, n] = viewBox();
+    let all = 0, hit = 0;
+    for (const q of parcels.values()) {
+      const b = q.p.bbox;
+      if (b[0] > e || b[2] < w || b[1] > n || b[3] < s) continue;
+      all++;
+      if (q.tier === 'in') hit++;
+    }
+    return { all, hit };
+  }
+  const inWord = () => (S.mode === 'range' ? 'mostly in your range' : 'mostly in the zones you picked');
+  function syncParcelText() {
+    const st = $('pStatus'), lots = $('propLots');
+    let t = '', lotsT = '';
+    if (S.parcels) {
+      if (!parcelsCovered()) t = 'Property lines cover ' + C.PARCEL_COVERAGE + ' for now.';
+      else if (map.getZoom() < C.PARCEL_MIN_ZOOM) t = 'Zoom in closer to see property lines.';
+      else {
+        const v = viewCounts(), failed = viewIds.some((id) => (pcells.get(id) || {}).state === 'fail');
+        if (pLoading) t = 'Loading property lines…';
+        else if (!v.all && failed) t = 'Property lines aren’t loading right now. Try again in a minute.';
+        else t = v.all + (v.all === 1 ? ' lot' : ' lots') + ' in view' + (S.hl ? ', ' + v.hit + ' ' + inWord() + '.' : '.');
+        if (S.hl && v.all) lotsT = v.hit ? v.hit + (v.hit === 1 ? ' lot' : ' lots') + ' on this map ' + (v.hit === 1 ? 'is ' : 'are ') + inWord() + '. Tap one for its acres and a listing check.'
+          : 'No lot on this map is ' + inWord() + ' yet.';
+      }
+    }
+    st.textContent = t;
+    st.hidden = !t;
+    lots.textContent = lotsT;
+    lots.hidden = !lotsT;
+  }
+
+  // Tapping inside a lot picks the smallest lot under the finger (a lot drawn inside a larger one wins).
+  function lotAt(ll) {
+    if (!parcelsActive()) return null;
+    let best = null;
+    for (const q of parcels.values()) if (C.inParcel(ll.lng, ll.lat, q.p) && (!best || q.p.acres < best.p.acres)) best = q;
+    return best;
+  }
+  function setSel(k) {
+    if (k === selKey) { renderLot(); return; }
+    selKey = k;
+    restyleParcels();
+    renderLot();
+  }
+  function renderLot() {
+    const q = selKey && parcels.get(selKey), box = $('iLot');
+    if (!q) { box.hidden = true; return; }
+    const p = q.p, rec = $('iLotRecord');
+    const kids = [el('strong', { text: p.addr || (p.pid ? 'Parcel ' + p.pid : 'Property') })];
+    if (p.owner) kids.push(el('span', { class: 'muted', text: 'Owner on record: ' + p.owner }));
+    $('iLotName').replaceChildren(...kids);
+    $('iLotFacts').replaceChildren(...C.parcelFacts(p, q.band, S).map((t) => el('span', { text: t })));
+    $('iLotZillow').href = C.parcelZillowUrl(p, PF);
+    if (p.link) { rec.href = p.link; rec.hidden = false; } else { rec.removeAttribute('href'); rec.hidden = true; }
+    box.hidden = false;
+  }
+  map.on('moveend', updateParcels);
+  document.addEventListener('pt-themechange', restyleParcels);
+
   let curBase = null;
   function applyBase() {
     if (curBase) map.removeLayer(curBase);
@@ -300,7 +521,10 @@
     $('optLabels').disabled = S.base !== 'relief';
     $('optLabelsRow').classList.toggle('off', S.base !== 'relief');
     $('optLabelsRow').hidden = !labels;
-    $('onTop').hidden = !labels;
+    $('optParcels').checked = S.parcels;
+    $('optPOnly').checked = S.pOnly;
+    $('optPOnly').disabled = !S.parcels || !S.hl;
+    $('optPOnlyRow').classList.toggle('off', !S.parcels || !S.hl);
   }
 
   function updateSummary() {
@@ -312,7 +536,9 @@
 
   function updateHint() {
     const h = $('hint');
-    const msg = S.hl && S.slope && map.getZoom() < 12 ? 'Slope filter is rough at this zoom. Zoom in for lot-level detail.' : '';
+    const z = map.getZoom();
+    let msg = S.hl && S.slope && z < 12 ? 'Slope filter is rough at this zoom. Zoom in for lot-level detail.' : '';
+    if (!msg && S.parcels && z >= 12 && z < C.PARCEL_MIN_ZOOM && parcelsCovered()) msg = 'Zoom in to see property lines.';
     h.textContent = msg;
     h.hidden = !msg || !info.hidden || !results.hidden;
   }
@@ -325,6 +551,7 @@
     if (lastQ && !info.hidden) renderInfo(lastQ);
     save();
     if (map.hasLayer(terrain)) terrain.redraw();
+    restyleSoon();
   }
 
   /* ---------- tap a spot: elevation, slope, aspect ---------- */
@@ -339,6 +566,8 @@
     $('iFacts').textContent = '';
     $('iCoords').textContent = `${ll.lat.toFixed(5)}, ${ll.lng.toFixed(5)}`;
     $('iGmaps').href = C.gmapsUrl(ll.lat, ll.lng);
+    const lot = lotAt(ll);
+    setSel(lot ? lot.p.key : '');
     const seq = ++qSeq;
     lastQ = null;
     queryPoint(ll).then((r) => {
@@ -362,6 +591,7 @@
     info.hidden = true;
     qSeq++;
     if (marker) { marker.remove(); marker = null; }
+    setSel('');
     updateHint();
   }
 
@@ -475,6 +705,8 @@
   pop.addEventListener('change', (e) => {
     if (e.target.name === 'base') S.base = e.target.value;
     else if (e.target.id === 'optLabels') S.labels = e.target.checked;
+    else if (e.target.id === 'optParcels') { S.parcels = e.target.checked; refresh(); updateParcels(); updateHint(); return; }
+    else if (e.target.id === 'optPOnly') { S.pOnly = e.target.checked; refresh(); return; }
     applyBase();
   });
 
@@ -619,6 +851,7 @@
     if (r) { go.href = r; go.removeAttribute('aria-disabled'); }
     else { go.removeAttribute('href'); go.setAttribute('aria-disabled', 'true'); }
     $('propWhere').textContent = place ? 'Near ' + place.label : '';
+    if (selKey && !info.hidden) renderLot();
   }
   function setProp(patch) {
     PF = C.sanitizeProp(Object.assign({}, PF, patch));
@@ -735,6 +968,7 @@
   }
   applyBase();
   syncProp();
+  updateParcels();
   map.on('moveend', () => {
     const c = map.getCenter();
     S.view = { c: [+c.lat.toFixed(5), +c.lng.toFixed(5)], z: map.getZoom() };
@@ -744,5 +978,8 @@
   if (firstRun) setTimeout(() => { if ($('toast').hidden) toast(window.matchMedia('(min-width: 900px)').matches ? 'Tap anywhere for elevation, slope and which way the ground faces.' : 'Tap anywhere for elevation and slope. Tap Adjust to change the range.', 4500); }, 900);
 
   window.__ae = { map, S, last: () => lastQ,
-    stats: () => ({ pending, ok: okCount, fail: failCount, tiles: terrain._job ? terrain._job.tiles.filter(Boolean).length : 0 }) };
+    stats: () => ({ pending, ok: okCount, fail: failCount, tiles: terrain._job ? terrain._job.tiles.filter(Boolean).length : 0 }),
+    parcels: () => ({ loading: pLoading, shown: map.hasLayer(parcelGroup), sel: selKey, status: $('pStatus').textContent,
+      list: [...parcels.values()].map((q) => ({ key: q.p.key, tier: q.tier, bbox: q.p.bbox, scored: !!(q.band), pt: C.parcelSamples(q.p, 9)[0],
+        style: { stroke: q.layer.options.stroke, color: q.layer.options.color, dash: q.layer.options.dashArray || '' } })) }) };
 })();
