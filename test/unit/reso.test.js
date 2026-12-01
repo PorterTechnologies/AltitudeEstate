@@ -366,3 +366,31 @@ test('U137 reading a GeoJSON file cleans it again, so a hand-edited file cannot 
   assert.deepEqual(R.fromGeoJSON(null), []);
   assert.deepEqual(R.fromGeoJSON({ features: 'x' }), []);
 });
+
+test('U138 with no next link, a full page asks again with $skip and a short page ends it', async () => {
+  const all = Array.from({ length: 7 }, (_, i) => ({ ListingKey: 'S' + i, Latitude: 35.9, Longitude: -83.5 }));
+  const fetch = fakeFetch([[() => true, (u) => { const p = qs(u); const skip = +(p.$skip || 0); return { value: all.slice(skip, skip + +p.$top) }; }]]);
+  const r = await R.ingest(R.resoAdapter({ base: BASE, top: 3 }), {}, fetch);
+  assert.deepEqual(fetch.calls.map((c) => qs(c.url).$skip || '0'), ['0', '3', '6']);
+  assert.equal(r.listings.length, 7);
+  assert.equal(r.truncated, false);
+  assert.ok(fetch.calls.every((c) => qs(c.url).$top === '3'));
+});
+
+test('U139 a server next link wins over $skip paging, and an exact last page costs one empty request', async () => {
+  const fetch = fakeFetch([[(u) => u.includes('page=2'), { value: [] }],
+    [() => true, { value: [{ ListingKey: 'a', Latitude: 35.9, Longitude: -83.5 }], '@odata.nextLink': BASE + '/Property?page=2' }]]);
+  const r = await R.ingest(R.resoAdapter({ base: BASE, top: 1 }), {}, fetch);
+  assert.equal(fetch.calls.length, 2);
+  assert.ok(!fetch.calls[1].url.includes('$skip'));
+  assert.equal(r.listings.length, 1);
+});
+
+test('U140 ingest says why records were dropped', async () => {
+  const fetch = fakeFetch([[(u) => u.includes('$skip=3'), json('odata-page2.json')], [() => true, json('odata-page1.json')]]);
+  const r = await R.ingest(R.resoAdapter({ base: BASE }), { box: SEVIER }, fetch);
+  assert.deepEqual(r.reasons, { 'not for internet display': 1, 'outside the box': 1 });
+  assert.equal(R.dropReason({ Latitude: 1 }), 'no ListingKey');
+  assert.equal(R.dropReason({ ListingKey: 'a' }), 'no usable location');
+  assert.equal(R.dropReason(null), 'not a record');
+});

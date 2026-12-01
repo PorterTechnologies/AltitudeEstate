@@ -42,9 +42,12 @@ jobs:
       - name: Start it (SQLite) and seed the sample records
         working-directory: ${{ runner.temp }}/reso-tools/reso-reference-server
         run: |
+          # The compose file pins ENUM_MODE to string; an override file sets this job's mode.
+          printf 'services:\n  server-sqlite:\n    environment:\n      ENUM_MODE: %s\n' "$ENUM_MODE" > docker-compose.override.yml
           docker compose --profile sqlite up -d --build server-sqlite
           for i in $(seq 1 90); do curl -fsS "$BASE/health" >/dev/null 2>&1 && break; sleep 2; done
           curl -fsS "$BASE/health"; echo
+          docker compose --profile sqlite logs server-sqlite | grep 'Enum mode' | grep -q "$ENUM_MODE"
           docker compose --profile sqlite --profile seed-sqlite up --exit-code-from seed-sqlite seed-sqlite
       - name: What the server says about itself
         run: |
@@ -55,7 +58,9 @@ jobs:
       - name: Check every listing
         run: node test/reso_reference_check.mjs all.geojson --min 10
       - name: Ingest Active only, read the enum mode from $metadata
-        run: node tools/ingest.mjs --source reso --base "$BASE" --status Active --out active.geojson
+        run: |
+          node tools/ingest.mjs --source reso --base "$BASE" --status Active --out active.geojson | tee active.json
+          grep -q '"enumStyle": "'"$ENUM_MODE"'"' active.geojson
       - name: Check the status filter held
         run: node test/reso_reference_check.mjs active.geojson --min 1 --status Active
       - name: Ingest one box around the first listing

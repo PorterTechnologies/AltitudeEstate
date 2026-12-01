@@ -40,7 +40,7 @@ The whole app is one self-contained `index.html`: [Leaflet](https://leafletjs.co
 Not on the map yet. This is the groundwork for showing for-sale listings from a licensed feed.
 
 - **Format:** every listing is a RESO Data Dictionary 2.0 Property record (`ListingKey`, `StandardStatus`, `PropertyType`, `ListPrice`, `Latitude`, `Longitude`, `LotSizeAcres` and so on), the format every MLS shares. The logic is in [`src/reso.js`](src/reso.js).
-- **RESO Web API:** an adapter for the OData feed MLSs serve to members and licensed vendors. It builds `$filter` queries for a map box, statuses and property types, reads `$metadata` to tell whether lookups are plain strings or enum types, and only asks for fields the server has. It follows `@odata.nextLink` only on the server's own origin, so the token never goes anywhere else.
+- **RESO Web API:** an adapter for the OData feed MLSs serve to members and licensed vendors. It builds `$filter` queries for a map box, statuses and property types, reads `$metadata` to tell whether lookups are plain strings or enum types, and only asks for fields the server has. It pages by `@odata.nextLink` when the server sends one, and only on the server's own origin so the token never goes anywhere else; otherwise it pages with `$skip`.
 - **RentCast:** the first adapter, mapped onto the same RESO fields. It keeps agent and office names but no phone numbers or emails.
 - **IDX display rules:** a listing marked `InternetEntireListingDisplayYN = false` is dropped, and `InternetAddressDisplayYN = false` hides the street address.
 - **Ingest tool:** [`tools/ingest.mjs`](tools/ingest.mjs) writes one GeoJSON file for a box. Keys come only from the environment (`RESO_TOKEN`, `RENTCAST_API_KEY`), never from the page, because a static page cannot keep a secret. The plan is for CI to run it with a repository secret and publish the file beside the page.
@@ -55,7 +55,7 @@ npm ci                 # Leaflet 1.9.4
 python3 build.py       # writes dist/index.html
 ```
 
-There are 197 tests, listed in [TESTS.md](TESTS.md): 113 unit tests of the logic, listing feeds and build, and 84 browser test cases of the built page against synthetic terrain with known values, in headless Chromium at phone and desktop size plus Android (Chromium) and iPhone (WebKit) phone profiles.
+There are 200 tests, listed in [TESTS.md](TESTS.md): 116 unit tests of the logic, listing feeds and build, and 84 browser test cases of the built page against synthetic terrain with known values, in headless Chromium at phone and desktop size plus Android (Chromium) and iPhone (WebKit) phone profiles.
 
 ```sh
 npm run test:unit                                   # Node only

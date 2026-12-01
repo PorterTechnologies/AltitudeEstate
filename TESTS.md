@@ -1,11 +1,11 @@
 # Test cases
 
-197 automated tests: 113 unit tests of the app's logic, listing feeds and build (Node's built-in runner, no dependencies) and 84 browser test cases of the built page (Playwright + pytest): 55 in headless Chromium at phone and desktop size, and 29 phone cases on an Android profile (Chromium) and iPhone profiles (WebKit, Safari's engine). CI runs all of them on every pull request and before every publish; a failing test stops the deploy.
+200 automated tests: 116 unit tests of the app's logic, listing feeds and build (Node's built-in runner, no dependencies) and 84 browser test cases of the built page (Playwright + pytest): 55 in headless Chromium at phone and desktop size, and 29 phone cases on an Android profile (Chromium) and iPhone profiles (WebKit, Safari's engine). CI runs all of them on every pull request and before every publish; a failing test stops the deploy.
 
 The browser tests run against a local server that makes synthetic elevation tiles from a known formula, so readouts are checked against true values, offline. Place search and geolocation are mocked; every other outside request is blocked.
 
 ```sh
-npm ci && npm run test:unit                      # 113 unit tests
+npm ci && npm run test:unit                      # 116 unit tests
 pip install -r requirements-dev.txt && python3 -m playwright install chromium webkit
 npm run test:e2e                                  # builds, then 84 browser test cases
 ```
@@ -161,6 +161,9 @@ Fixtures are in `test/fixtures/reso`: OData pages (with a same-origin next link,
 | U135 | A RentCast error message stops ingest |
 | U136 | GeoJSON output is lon/lat points with the format named, and reads back the same |
 | U137 | Reading a GeoJSON file cleans it again, so a hidden listing cannot be slipped in |
+| U138 | With no next link, a full page asks again with `$skip`; a short page ends it |
+| U139 | A server's next link wins over `$skip` paging |
+| U140 | Ingest says why records were dropped |
 
 The RESO reference server workflow (`reso-reference.yml`) also runs `tools/ingest.mjs` against the seeded reference server in string and enum-type modes and checks the output with `test/reso_reference_check.mjs`. Those runs are not counted above.
 

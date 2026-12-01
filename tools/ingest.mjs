@@ -105,7 +105,7 @@ async function main() {
   if (o.dryRun) { console.log(adapter.first(q).url); return; }
 
   const r = await R.ingest(adapter, q, get);
-  const summary = { source: adapter.source, listings: r.listings.length, pages: r.pages, raw: r.raw, dropped: r.dropped, count: r.count, truncated: r.truncated,
+  const summary = { source: adapter.source, listings: r.listings.length, pages: r.pages, raw: r.raw, dropped: r.dropped, why: r.reasons, count: r.count, truncated: r.truncated,
     status: tally(r.listings, 'StandardStatus'), types: tally(r.listings, 'PropertyType') };
   if (o.out) {
     writeFileSync(o.out, JSON.stringify(R.toGeoJSON(r.listings, Object.assign(meta, { box: o.box, fetched: new Date().toISOString(), truncated: r.truncated })), null, 1) + '\n');

@@ -75,6 +75,13 @@
 
   // One raw Property record (any source already mapped to RESO names) -> a clean listing, or null when it
   // has no key, no usable location, or the listing broker opted out of internet display.
+  // Why normalize() turned a record away, for the ingest summary.
+  function dropReason(rec) {
+    if (!rec || typeof rec !== 'object') return 'not a record';
+    if (!text(rec.ListingKey)) return 'no ListingKey';
+    if (yesNo(rec.InternetEntireListingDisplayYN) === false) return 'not for internet display';
+    return 'no usable location';
+  }
   function normalize(rec, source) {
     if (!rec || typeof rec !== 'object') return null;
     const out = {};
@@ -147,6 +154,7 @@
     p.set('$select', (o.select || SELECT).join(','));
     p.set('$top', String(Math.max(1, Math.min(o.top || 200, 1000))));
     if (o.orderby !== false) p.set('$orderby', o.orderby || 'ListingKey');
+    if (o.skip > 0) p.set('$skip', String(Math.floor(o.skip)));
     if (o.count) p.set('$count', 'true');
     // Spaces as %20 (some OData servers read "+" literally); "$" and "," left plain, which every server takes.
     const query = p.toString().replace(/\+/g, '%20').replace(/%24/g, '$').replace(/%2C/g, ',');
@@ -237,16 +245,27 @@
   /* ---------- adapters ---------- */
   // An adapter: first(opts) -> request, then after each answer page(json, req) -> { records, next } where
   // next is the following request or null. A request is { url, headers }.
+  // Servers page one of two ways: a server-driven @odata.nextLink, or none at all, leaving the client to
+  // ask again with $skip (as the RESO reference server does). A full page with no next link means "ask
+  // for the next $skip"; a short page means the end.
   function resoAdapter(cfg) {
     const base = cfg.base.replace(/\/+$/, '');
+    const top = Math.max(1, Math.min(cfg.top || 200, 1000));
     const headers = () => Object.assign({ Accept: 'application/json' }, cfg.token ? { Authorization: 'Bearer ' + cfg.token } : {});
+    const url = (o, skip) => odataUrl(base, Object.assign({}, o, { enumStyle: cfg.enumStyle, ns: cfg.ns, top, skip, select: cfg.select || undefined }));
     return {
       name: 'reso',
       source: cfg.sourceName || 'RESO Web API',
-      first: (o) => ({ url: odataUrl(base, Object.assign({}, o, { enumStyle: cfg.enumStyle, ns: cfg.ns, top: cfg.top, select: cfg.select || undefined })), headers: headers() }),
-      page(j) {
+      first: (o) => ({ url: url(o, 0), headers: headers(), o, skip: 0 }),
+      page(j, req) {
         const r = parseOData(j, base);
-        return { records: r.records, next: r.next ? { url: r.next, headers: headers() } : null, count: r.count };
+        let next = null;
+        if (r.next) next = { url: r.next, headers: headers(), o: req && req.o, skip: null };
+        else if (req && req.skip !== null && req.skip !== undefined && r.records.length >= top) {
+          const skip = req.skip + r.records.length;
+          next = { url: url(req.o, skip), headers: headers(), o: req.o, skip };
+        }
+        return { records: r.records, next, count: r.count };
       }
     };
   }
@@ -275,7 +294,7 @@
   async function ingest(adapter, opts, fetchJson) {
     opts = opts || {};
     const maxPages = opts.maxPages || 20, maxRecords = opts.maxRecords || 5000;
-    const seen = new Map();
+    const seen = new Map(), reasons = {};
     let req = adapter.first(opts), pages = 0, raw = 0, dropped = 0, count = null, truncated = false;
     while (req) {
       if (pages >= maxPages || seen.size >= maxRecords) { truncated = true; break; }
@@ -286,14 +305,19 @@
       for (const rec of r.records) {
         raw++;
         const l = normalize(rec, adapter.source);
-        if (!l || (opts.box && !inBox(l, opts.box))) { dropped++; continue; }
+        if (!l || (opts.box && !inBox(l, opts.box))) {
+          dropped++;
+          const why = l ? 'outside the box' : dropReason(rec);
+          reasons[why] = (reasons[why] || 0) + 1;
+          continue;
+        }
         if (seen.has(l.ListingKey)) continue;
         if (seen.size >= maxRecords) { truncated = true; continue; }
         seen.set(l.ListingKey, l);
       }
       req = r.next;
     }
-    return { listings: [...seen.values()], pages, raw, dropped, count, truncated };
+    return { listings: [...seen.values()], pages, raw, dropped, reasons, count, truncated };
   }
 
   /* ---------- output: one GeoJSON file the page can load ---------- */
@@ -311,7 +335,7 @@
   }
 
   return {
-    FIELDS, SELECT, STATUS, PROPERTY_TYPES, SUB_TYPES, RC_TYPES, toDisplay, normalize,
+    FIELDS, SELECT, STATUS, PROPERTY_TYPES, SUB_TYPES, RC_TYPES, toDisplay, normalize, dropReason,
     odataFilter, odataUrl, enumStyleFrom, enumNamespace, selectFrom, parseOData, fromRentCast, rentcastUrl,
     resoAdapter, rentcastAdapter, ingest, toGeoJSON, fromGeoJSON
   };
