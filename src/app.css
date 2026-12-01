@@ -187,3 +187,21 @@ details.credits a{color:var(--pt-link)}
 .btn.small{min-height:40px;padding:0 12px;font-size:14px}
 .note.lots{margin-top:8px}
 .info{max-height:calc(100dvh - 150px);overflow-y:auto;overscroll-behavior:contain}
+
+/* Layers menu: scroll when its rows outgrow a short screen. */
+.pop{max-height:calc(100dvh - 120px);overflow-y:auto;overscroll-behavior:contain}
+/* Map features. The public services draw in fixed colours (grey borders, dark green forest lines), so
+   CSS filters retint them per theme: gold state lines and pale county lines on the dark map, deep gold
+   and charcoal on the light one. Water, faults, public land and flood zones keep their own colours. */
+.ov-states{filter:sepia(1) saturate(5) hue-rotate(-12deg) brightness(1.2)}
+.ov-counties{filter:brightness(1.55)}
+.ov-forests{filter:brightness(2.2) saturate(1.4)}
+.ov-water{filter:brightness(1.25) saturate(1.3)}
+:root[data-theme=light] .ov-states{filter:sepia(1) saturate(5) hue-rotate(-12deg) brightness(.62)}
+:root[data-theme=light] .ov-counties{filter:brightness(.45)}
+:root[data-theme=light] .ov-forests,:root[data-theme=light] .ov-water{filter:none}
+@media (prefers-color-scheme:light){
+ :root:not([data-theme=dark]) .ov-states{filter:sepia(1) saturate(5) hue-rotate(-12deg) brightness(.62)}
+ :root:not([data-theme=dark]) .ov-counties{filter:brightness(.45)}
+ :root:not([data-theme=dark]) .ov-forests,:root:not([data-theme=dark]) .ov-water{filter:none}
+}

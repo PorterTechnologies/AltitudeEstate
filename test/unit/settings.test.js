@@ -25,7 +25,7 @@ test('U02 non-object storage (array, number, string) is treated as first run', (
 
 test('U03 valid stored settings are kept as they were', () => {
   const raw = { mode: 'zones', lo: 1200, hi: 2400, color: 'gold', zoneW: 250, zonesOff: [2, 5], slope: 15,
-    strength: 70, base: 'topo', labels: false, hl: false, parcels: false, pOnly: true, view: { c: [36.1, -81.7], z: 12 } };
+    strength: 70, base: 'topo', labels: false, hl: false, parcels: false, pOnly: true, ov: ['states', 'water'], view: { c: [36.1, -81.7], z: 12 } };
   const { s, firstRun } = C.sanitize(raw);
   assert.equal(firstRun, false);
   assert.deepEqual(s, raw);

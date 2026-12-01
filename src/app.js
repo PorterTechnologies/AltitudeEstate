@@ -118,6 +118,9 @@
   const labelPane = map.createPane('labels');
   labelPane.style.zIndex = 380;
   labelPane.style.pointerEvents = 'none';
+  const ovPane = map.createPane('overlays');      // map features (state lines, water, ...): above the colours, below property lines
+  ovPane.style.zIndex = 300;
+  ovPane.style.pointerEvents = 'none';
   const parcelPane = map.createPane('parcels');   // property lines: above the elevation colours, below place names
   parcelPane.style.zIndex = 360;
   parcelPane.style.pointerEvents = 'none';
@@ -141,6 +144,28 @@
     if (BASES.relief) BASES.relief.setUrl(cartoUrl(cartoTone() + '_nolabels'));
     if (labels) labels.setUrl(cartoUrl(cartoTone() + '_only_labels'));
   });
+
+  /* Map features: one tile layer per public service, made the first time it is switched on. Drawn
+     services get each tile's box from AECore.overlayTileUrl; the theme recolours them with CSS (app.css). */
+  const OvLayer = L.TileLayer.extend({
+    getTileUrl(c) { return C.overlayTileUrl(this.options.def, c.x, c.y, c.z, this.options.scale); }
+  });
+  const ovLayers = {};
+  function ovLayer(o) {
+    if (ovLayers[o.id]) return ovLayers[o.id];
+    const opts = { pane: 'overlays', className: 'ov ov-' + o.id, minZoom: o.minZoom, zIndex: o.z, opacity: o.opacity || 1,
+      maxNativeZoom: o.maxNativeZoom || 17, attribution: o.attr,
+      def: o, scale: (window.devicePixelRatio || 1) >= 1.5 ? 2 : 1 };
+    ovLayers[o.id] = o.kind === 'tile' ? L.tileLayer(o.url, opts) : new OvLayer('', opts);
+    return ovLayers[o.id];
+  }
+  function syncOverlays() {
+    for (const o of C.OVERLAYS) {
+      const on = S.ov.includes(o.id), lyr = ovLayers[o.id];
+      if (on && !(lyr && map.hasLayer(lyr))) ovLayer(o).addTo(map);
+      if (!on && lyr && map.hasLayer(lyr)) map.removeLayer(lyr);
+    }
+  }
 
   /* Elevation overlay: one canvas covering the view plus a margin, drawn from the cached DEM tiles.
      A single canvas has no tile seams, and recolouring it on a slider drag is one pass over the pixels. */
@@ -488,6 +513,8 @@
     $('slopeChips').replaceChildren(...SLOPES.map(([v, l]) => el('button', { type: 'button', class: 'chip', data: { s: String(v) }, text: l })));
     $('swatches').replaceChildren(...Object.keys(SW).map((k) => el('button', { type: 'button', class: 'swatch', data: { c: k }, 'aria-label': k + ' highlight', bg: hex(SW[k]) })));
     $('zoneW').replaceChildren(...ZW.map((w) => el('button', { type: 'button', data: { w: String(w) }, text: fmt(w) + ' ft' })));
+    $('ovList').replaceChildren(...C.OVERLAYS.map((o) => el('label', { class: 'opt', id: 'ovRow-' + o.id },
+      [el('input', { type: 'checkbox', id: 'ov-' + o.id, data: { ov: o.id } }), ' ' + o.label])));
   }
   function renderZones() {
     $('zoneChips').replaceChildren(...zoneList().map((z) => el('button', { type: 'button', class: 'chip', data: { z: String(z.i) } },
@@ -525,6 +552,7 @@
     $('optPOnly').checked = S.pOnly;
     $('optPOnly').disabled = !S.parcels || !S.hl;
     $('optPOnlyRow').classList.toggle('off', !S.parcels || !S.hl);
+    for (const o of C.OVERLAYS) $('ov-' + o.id).checked = S.ov.includes(o.id);
   }
 
   function updateSummary() {
@@ -539,6 +567,8 @@
     const z = map.getZoom();
     let msg = S.hl && S.slope && z < 12 ? 'Slope filter is rough at this zoom. Zoom in for lot-level detail.' : '';
     if (!msg && S.parcels && z >= 12 && z < C.PARCEL_MIN_ZOOM && parcelsCovered()) msg = 'Zoom in to see property lines.';
+    const hid = C.overlaysHidden(S.ov, z);
+    if (!msg && hid.length) msg = 'Zoom in to see ' + hid.map((o) => o.label.replace(/^FEMA /, '')).join(' and ') + '.';
     h.textContent = msg;
     h.hidden = !msg || !info.hidden || !results.hidden;
   }
@@ -707,6 +737,11 @@
     else if (e.target.id === 'optLabels') S.labels = e.target.checked;
     else if (e.target.id === 'optParcels') { S.parcels = e.target.checked; refresh(); updateParcels(); updateHint(); return; }
     else if (e.target.id === 'optPOnly') { S.pOnly = e.target.checked; refresh(); return; }
+    else if (e.target.dataset.ov) {
+      const id = e.target.dataset.ov;
+      S.ov = e.target.checked ? [...new Set(S.ov.concat(id))] : S.ov.filter((x) => x !== id);
+      syncOverlays(); refresh(); return;
+    }
     applyBase();
   });
 
@@ -967,6 +1002,7 @@
     else map.setView(CFG.home, CFG.homeZoom);
   }
   applyBase();
+  syncOverlays();
   syncProp();
   updateParcels();
   map.on('moveend', () => {
@@ -977,7 +1013,7 @@
   });
   if (firstRun) setTimeout(() => { if ($('toast').hidden) toast(window.matchMedia('(min-width: 900px)').matches ? 'Tap anywhere for elevation, slope and which way the ground faces.' : 'Tap anywhere for elevation and slope. Tap Adjust to change the range.', 4500); }, 900);
 
-  window.__ae = { map, S, last: () => lastQ,
+  window.__ae = { map, S, ovLayers, last: () => lastQ,
     stats: () => ({ pending, ok: okCount, fail: failCount, tiles: terrain._job ? terrain._job.tiles.filter(Boolean).length : 0 }),
     parcels: () => ({ loading: pLoading, shown: map.hasLayer(parcelGroup), sel: selKey, status: $('pStatus').textContent,
       list: [...parcels.values()].map((q) => ({ key: q.p.key, tier: q.tier, bbox: q.p.bbox, scored: !!(q.band), pt: C.parcelSamples(q.p, 9)[0],

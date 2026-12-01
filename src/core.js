@@ -26,7 +26,7 @@
   const BASES = ['relief', 'topo', 'sat'];
   const DIRS = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
   const DEF = Object.freeze({ mode: 'range', lo: 1800, hi: 3000, color: 'magenta', zoneW: 500, zonesOff: [], slope: 0,
-    strength: 55, base: 'relief', labels: true, hl: true, parcels: true, pOnly: false, view: null });
+    strength: 55, base: 'relief', labels: true, hl: true, parcels: true, pOnly: false, ov: [], view: null });
 
   const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
   const fmt = (n) => Math.round(n).toLocaleString('en-US');
@@ -60,6 +60,7 @@
     s.labels = s.labels !== false;
     s.parcels = s.parcels !== false;
     s.pOnly = s.pOnly === true;
+    s.ov = Array.isArray(s.ov) ? [...new Set(s.ov.filter((id) => typeof id === 'string' && OVERLAY_IDS.includes(id)))] : [];
     const v = s.view;
     s.view = v && typeof v === 'object' && Array.isArray(v.c) && validLatLng(+v.c[0], +v.c[1])
       ? { c: [+v.c[0], +v.c[1]], z: num(v.z, 4, 17, 7) } : null;
@@ -675,6 +676,63 @@
     return zillowUrl({ west: w - dx, east: e + dx, south: s - dy, north: n + dy }, 17, f);
   }
 
+  /* ---------- map features (overlays) ---------- */
+  // Free public map services drawn over the elevation colours, toggled in the layers menu. An 'export'
+  // layer is an ArcGIS MapServer drawn on request, one image per 256-px web-map tile; a 'tile' layer is a
+  // cached tile service. z orders them on the map (fills underneath, lines on top). minZoom is where a
+  // service starts to draw: FEMA's flood zones only draw at street scale (1:36,000 and closer).
+  const WEB_MERC = 20037508.342789244;   // half the width of the web-Mercator world, in metres
+  const OVERLAYS = Object.freeze([
+    { id: 'states', label: 'State lines', kind: 'export', z: 7, minZoom: 4,
+      url: 'https://tigerweb.geo.census.gov/arcgis/rest/services/TIGERweb/State_County/MapServer',
+      layers: [0, 2, 4, 6, 8, 10, 12, 14], attr: '<a href="https://tigerweb.geo.census.gov/">U.S. Census Bureau TIGERweb</a>' },
+    { id: 'counties', label: 'County lines', kind: 'export', z: 6, minZoom: 6,
+      url: 'https://tigerweb.geo.census.gov/arcgis/rest/services/TIGERweb/State_County/MapServer',
+      layers: [1, 3, 5, 7, 9, 11, 13], attr: '<a href="https://tigerweb.geo.census.gov/">U.S. Census Bureau TIGERweb</a>' },
+    { id: 'water', label: 'Lakes, rivers and streams', kind: 'tile', z: 4, minZoom: 4, maxNativeZoom: 16,
+      url: 'https://basemap.nationalmap.gov/arcgis/rest/services/USGSHydroCached/MapServer/tile/{z}/{y}/{x}',
+      attr: '<a href="https://www.usgs.gov/national-hydrography">USGS National Hydrography Dataset</a>' },
+    { id: 'faults', label: 'Fault lines', kind: 'export', z: 5, minZoom: 4,
+      url: 'https://earthquake.usgs.gov/arcgis/rest/services/haz/Qfaults/MapServer',
+      layers: [21, 22], attr: '<a href="https://www.usgs.gov/programs/earthquake-hazards/faults">USGS Quaternary Fault and Fold Database</a>' },
+    { id: 'forests', label: 'National forests', kind: 'export', z: 3, minZoom: 4,
+      url: 'https://apps.fs.usda.gov/arcx/rest/services/EDW/EDW_ForestSystemBoundaries_01/MapServer',
+      layers: [0, 1], attr: '<a href="https://data.fs.usda.gov/geodata/edw/datasets.php">USDA Forest Service</a>' },
+    { id: 'public', label: 'Parks and public land', kind: 'tile', z: 1, minZoom: 4, maxNativeZoom: 9, opacity: 0.5,
+      url: 'https://services.arcgis.com/v01gqwM5QqNysAAi/ArcGIS/rest/services/PADUS3_0Manager_Type/MapServer/tile/{z}/{y}/{x}',
+      attr: '<a href="https://www.usgs.gov/programs/gap-analysis-project/science/pad-us-data-overview">USGS PAD-US 3.0</a>' },
+    { id: 'flood', label: 'FEMA flood zones', kind: 'export', z: 2, minZoom: 14, opacity: 0.55,
+      url: 'https://hazards.fema.gov/arcgis/rest/services/public/NFHL/MapServer',
+      layers: [28], attr: '<a href="https://www.fema.gov/flood-maps/national-flood-hazard-layer">FEMA National Flood Hazard Layer</a>' }
+  ].map(Object.freeze));
+  const OVERLAY_IDS = OVERLAYS.map((o) => o.id);
+  // Every host the overlays load images from; build.py must allow each in img-src (a unit test checks).
+  const OVERLAY_HOSTS = Object.freeze([...new Set(OVERLAYS.map((o) => new URL(o.url).origin))]);
+
+  function overlayById(id) { return OVERLAYS.find((o) => o.id === id) || null; }
+
+  // A web-map tile -> its box in web-Mercator metres [xmin, ymin, xmax, ymax].
+  function tileBox3857(x, y, z) {
+    const size = 2 * WEB_MERC / Math.pow(2, z);
+    const xmin = -WEB_MERC + x * size, ymax = WEB_MERC - y * size;
+    return [xmin, ymax - size, xmin + size, ymax];
+  }
+
+  // The image for one tile of an overlay. scale 2 asks a drawn service for a 512-px image at 192 dpi, so
+  // lines stay the same width on screen but sharp on high-density displays.
+  function overlayTileUrl(o, x, y, z, scale) {
+    if (o.kind === 'tile') return o.url.replace('{z}', z).replace('{y}', y).replace('{x}', x);
+    const px = scale >= 2 ? 512 : 256;
+    const box = tileBox3857(x, y, z).map((v) => v.toFixed(2)).join(',');
+    return o.url + '/export?bbox=' + box + '&bboxSR=3857&imageSR=3857&size=' + px + ',' + px +
+      (px === 512 ? '&dpi=192' : '') + '&format=png32&transparent=true&layers=show:' + o.layers.join(',') + '&f=image';
+  }
+
+  // Overlays that are on but can't draw at this zoom (only flood zones, in practice), for the hint line.
+  function overlaysHidden(ov, z) {
+    return (ov || []).map(overlayById).filter((o) => o && z < o.minZoom);
+  }
+
   return {
     FT, ZMAX, LO_MAX, HI_MAX, GAP, STORE, SW, RAMP, PRESETS, SLOPES, ZW, BASES, DIRS, DEF,
     fmt, hex, num, sanitize, sliderLo, sliderHi, typedLo, typedHi, matchRange,
@@ -685,6 +743,7 @@
     PROP_KEY, PTYPES, PRICES, ROOMS, ACRES, PDEF, sanitizeProp, propLabel, money, zillowUrl, reverseUrl, parseReverse, realtorUrl,
     PARCEL_MIN_ZOOM, CELL_Z, PARCEL_SOURCES, PARCEL_COVERAGE, PARCEL_HOSTS, parcelSourcesFor, cellsFor, cellBox, parcelQueryUrl,
     parcelFields, cleanText, tidyAddress, safeLink, polysAcres, inParcel, normParcel, parseParcels, parcelSamples, parcelBand,
-    parcelTier, parcelFacts, parcelZillowUrl
+    parcelTier, parcelFacts, parcelZillowUrl,
+    OVERLAYS, OVERLAY_IDS, OVERLAY_HOSTS, overlayById, tileBox3857, overlayTileUrl, overlaysHidden
   };
 });
