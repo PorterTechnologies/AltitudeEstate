@@ -729,6 +729,13 @@
   }
 
   // Overlays that are on but can't draw at this zoom (only flood zones, in practice), for the hint line.
+  // "Zoom in to see property lines and flood zones." from the names of what waits on zoom.
+  function zoomInHint(names) {
+    const n = (names || []).filter(Boolean).map((t) => String(t).replace(/^FEMA /, '').replace(/^./, (c) => c.toLowerCase()));
+    if (!n.length) return '';
+    return 'Zoom in to see ' + (n.length === 1 ? n[0] : n.slice(0, -1).join(', ') + ' and ' + n[n.length - 1]) + '.';
+  }
+
   function overlaysHidden(ov, z) {
     return (ov || []).map(overlayById).filter((o) => o && z < o.minZoom);
   }
@@ -744,6 +751,6 @@
     PARCEL_MIN_ZOOM, CELL_Z, PARCEL_SOURCES, PARCEL_COVERAGE, PARCEL_HOSTS, parcelSourcesFor, cellsFor, cellBox, parcelQueryUrl,
     parcelFields, cleanText, tidyAddress, safeLink, polysAcres, inParcel, normParcel, parseParcels, parcelSamples, parcelBand,
     parcelTier, parcelFacts, parcelZillowUrl,
-    OVERLAYS, OVERLAY_IDS, OVERLAY_HOSTS, overlayById, tileBox3857, overlayTileUrl, overlaysHidden
+    OVERLAYS, OVERLAY_IDS, OVERLAY_HOSTS, overlayById, tileBox3857, overlayTileUrl, overlaysHidden, zoomInHint
   };
 });

@@ -160,3 +160,13 @@ test('U158 the built page allows the overlay hosts in img-src only', () => {
     assert.ok(!dir('connect-src').split(' ').includes(h), h + ' is images only');
   }
 });
+
+test('U159 the zoom hint names everything that waits on zoom, in plain words', () => {
+  assert.equal(C.zoomInHint([]), '');
+  assert.equal(C.zoomInHint(undefined), '');
+  assert.equal(C.zoomInHint(['property lines']), 'Zoom in to see property lines.');
+  assert.equal(C.zoomInHint(['FEMA flood zones']), 'Zoom in to see flood zones.');
+  assert.equal(C.zoomInHint(['property lines', 'FEMA flood zones']), 'Zoom in to see property lines and flood zones.');
+  assert.equal(C.zoomInHint(['County lines', 'property lines', 'FEMA flood zones']),
+    'Zoom in to see county lines, property lines and flood zones.');
+});

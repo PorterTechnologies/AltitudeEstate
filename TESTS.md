@@ -1,11 +1,11 @@
 # Test cases
 
-274 automated tests: 158 unit tests of the app's logic, listing feeds and build (Node's built-in runner, no dependencies) and 116 browser test cases of the built page (Playwright + pytest): 83 in headless Chromium at phone and desktop size, and 33 phone cases on an Android profile (Chromium) and iPhone profiles (WebKit, Safari's engine). CI runs all of them on every pull request and before every publish; a failing test stops the deploy.
+275 automated tests: 159 unit tests of the app's logic, listing feeds and build (Node's built-in runner, no dependencies) and 116 browser test cases of the built page (Playwright + pytest): 83 in headless Chromium at phone and desktop size, and 33 phone cases on an Android profile (Chromium) and iPhone profiles (WebKit, Safari's engine). CI runs all of them on every pull request and before every publish; a failing test stops the deploy.
 
 The browser tests run against a local server that makes synthetic elevation tiles from a known formula, and a grid of square test lots from a fake parcel service, so readouts and lot scores are checked against true values, offline. Place search and geolocation are mocked; every other outside request is blocked.
 
 ```sh
-npm ci && npm run test:unit                      # 158 unit tests
+npm ci && npm run test:unit                      # 159 unit tests
 pip install -r requirements-dev.txt && python3 -m playwright install chromium webkit
 npm run test:e2e                                  # builds, then 116 browser test cases
 ```
@@ -218,6 +218,7 @@ The RESO reference server workflow (`reso-reference.yml`) also runs `tools/inges
 | U156 | Settings never share the default list |
 | U157 | Looking up a feature by id finds each one and nothing else |
 | U158 | The built page allows the feature hosts in `img-src` only, not `connect-src` |
+| U159 | The zoom hint names everything that waits on zoom, such as "property lines and flood zones" |
 
 ## Browser tests (`test/e2e/test_app.py`)
 
@@ -330,7 +331,7 @@ The services' image requests are answered with a stand-in PNG, so these check wh
 | O03 | A phone asks for sharp 512-px tiles at 192 dpi |
 | O04 | Turning a feature off removes it, and the choice is remembered after a reload |
 | O05 | Water and public land use cached tiles; public land stops at its zoom-9 cache and is see-through |
-| O06 | Flood zones wait for street zoom (14) and the hint says so until then |
+| O06 | Flood zones wait for street zoom (14) and the hint names them, with property lines, until then |
 | O07 | Features sit above the elevation colours and below the property lines, and taps pass through them |
 | O08 | Tapping the map through state and county lines still reads the ground |
 | O09 | State and county lines are retinted for the dark and the light theme (2 cases) |

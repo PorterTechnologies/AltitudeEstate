@@ -65,7 +65,7 @@ npm ci                 # Leaflet 1.9.4
 python3 build.py       # writes dist/index.html
 ```
 
-There are 274 tests, listed in [TESTS.md](TESTS.md): 158 unit tests of the logic, listing feeds and build, and 116 browser test cases of the built page against synthetic terrain and a synthetic parcel grid with known values, in headless Chromium at phone and desktop size plus Android (Chromium) and iPhone (WebKit) phone profiles.
+There are 275 tests, listed in [TESTS.md](TESTS.md): 159 unit tests of the logic, listing feeds and build, and 116 browser test cases of the built page against synthetic terrain and a synthetic parcel grid with known values, in headless Chromium at phone and desktop size plus Android (Chromium) and iPhone (WebKit) phone profiles.
 
 ```sh
 npm run test:unit                                   # Node only

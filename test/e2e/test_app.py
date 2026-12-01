@@ -266,7 +266,8 @@ def test_E25_layers_switch_base_and_outside_tap_closes(app):
     app.press("#baseTopo")
     app.page.wait_for_timeout(300)
     assert app.S("base") == "topo"
-    app.press_at(200, 500)
+    box = app.page.locator("#layersPop").bounding_box()
+    app.press_at(box["x"] / 2, box["y"] + box["height"] / 2)   # on the map, left of the menu
     app.page.wait_for_timeout(300)
     assert not app.visible("#layersPop")
     assert not app.visible("#info"), "the closing tap must not open a spot"

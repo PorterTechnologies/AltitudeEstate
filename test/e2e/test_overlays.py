@@ -145,7 +145,7 @@ def test_O06_flood_zones_wait_for_street_zoom_and_the_hint_says_so(open_app):
     a.page.wait_for_selector("#layersPop", state="hidden")
     a.page.wait_for_timeout(300)
     assert hits(a, "flood") == []
-    assert a.visible("#hint") and a.text("#hint") == "Zoom in to see flood zones."
+    assert a.visible("#hint") and a.text("#hint") == "Zoom in to see property lines and flood zones."
     a.view(*KNOX, 14)
     got = wait_hits(a, "flood")
     assert got and all(q(u)["layers"] == "show:28" for u in got)

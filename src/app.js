@@ -566,9 +566,10 @@
     const h = $('hint');
     const z = map.getZoom();
     let msg = S.hl && S.slope && z < 12 ? 'Slope filter is rough at this zoom. Zoom in for lot-level detail.' : '';
-    if (!msg && S.parcels && z >= 12 && z < C.PARCEL_MIN_ZOOM && parcelsCovered()) msg = 'Zoom in to see property lines.';
-    const hid = C.overlaysHidden(S.ov, z);
-    if (!msg && hid.length) msg = 'Zoom in to see ' + hid.map((o) => o.label.replace(/^FEMA /, '')).join(' and ') + '.';
+    if (!msg) {
+      const wait = S.parcels && z >= 12 && z < C.PARCEL_MIN_ZOOM && parcelsCovered() ? ['property lines'] : [];
+      msg = C.zoomInHint(wait.concat(C.overlaysHidden(S.ov, z).map((o) => o.label)));
+    }
     h.textContent = msg;
     h.hidden = !msg || !info.hidden || !results.hidden;
   }
