@@ -710,10 +710,10 @@
     { id: 'forests', label: 'National forests', kind: 'export', z: 3, minZoom: 4,
       url: 'https://apps.fs.usda.gov/arcx/rest/services/EDW/EDW_ForestSystemBoundaries_01/MapServer',
       layers: [0, 1], attr: '<a href="https://data.fs.usda.gov/geodata/edw/datasets.php">USDA Forest Service</a>' },
-    { id: 'public', label: 'Parks and public land', kind: 'tile', z: 1, minZoom: 4, maxNativeZoom: 9, opacity: 0.5,
+    { id: 'public', label: 'Parks and public land', kind: 'tile', z: 1, minZoom: 4, maxZoom: 11, maxNativeZoom: 9, opacity: 0.5,
       url: 'https://services.arcgis.com/v01gqwM5QqNysAAi/ArcGIS/rest/services/PADUS3_0Manager_Type/MapServer/tile/{z}/{y}/{x}',
       attr: '<a href="https://www.usgs.gov/programs/gap-analysis-project/science/pad-us-data-overview">USGS PAD-US 3.0</a>' },
-    { id: 'flood', label: 'FEMA flood zones', kind: 'export', z: 2, minZoom: 14, opacity: 0.55,
+    { id: 'flood', label: 'FEMA flood zones', kind: 'export', z: 2, minZoom: 14, oversample: 2, opacity: 0.55,
       url: 'https://hazards.fema.gov/arcgis/rest/services/public/NFHL/MapServer',
       layers: [28], attr: '<a href="https://www.fema.gov/flood-maps/national-flood-hazard-layer">FEMA National Flood Hazard Layer</a>' }
   ].map(Object.freeze));
@@ -731,25 +731,29 @@
   }
 
   // The image for one tile of an overlay. scale 2 asks a drawn service for a 512-px image at 192 dpi, so
-  // lines stay the same width on screen but sharp on high-density displays.
+  // lines stay the same width on screen but sharp on high-density displays. oversample 2 doubles the pixels
+  // at the same dpi, which halves the map scale the service draws at: FEMA's flood layer stops drawing just
+  // past 1:36,000, and a zoom-14 tile at 256 px sits right on that line, so rounding blanked some tiles.
   function overlayTileUrl(o, x, y, z, scale) {
     if (o.kind === 'tile') return o.url.replace('{z}', z).replace('{y}', y).replace('{x}', x);
-    const px = scale >= 2 ? 512 : 256;
+    const dpi = scale >= 2 ? 192 : 96, px = (dpi / 96) * 256 * (o.oversample || 1);
     const box = tileBox3857(x, y, z).map((v) => v.toFixed(2)).join(',');
     return o.url + '/export?bbox=' + box + '&bboxSR=3857&imageSR=3857&size=' + px + ',' + px +
-      (px === 512 ? '&dpi=192' : '') + '&format=png32&transparent=true&layers=show:' + o.layers.join(',') + '&f=image';
+      (px === 256 ? '' : '&dpi=' + dpi) + '&format=png32&transparent=true&layers=show:' + o.layers.join(',') + '&f=image';
   }
 
-  // Overlays that are on but can't draw at this zoom (only flood zones, in practice), for the hint line.
-  // "Zoom in to see property lines and flood zones." from the names of what waits on zoom.
-  function zoomInHint(names) {
+  // "Zoom in to see property lines and flood zones." / "Zoom out to see parks and public land."
+  function zoomHint(verb, names) {
     const n = (names || []).filter(Boolean).map((t) => String(t).replace(/^FEMA /, '').replace(/^./, (c) => c.toLowerCase()));
     if (!n.length) return '';
-    return 'Zoom in to see ' + (n.length === 1 ? n[0] : n.slice(0, -1).join(', ') + ' and ' + n[n.length - 1]) + '.';
+    return 'Zoom ' + verb + ' to see ' + (n.length === 1 ? n[0] : n.slice(0, -1).join(', ') + ' and ' + n[n.length - 1]) + '.';
   }
+  function zoomInHint(names) { return zoomHint('in', names); }
+  function zoomOutHint(names) { return zoomHint('out', names); }
 
+  // Overlays that are on but can't draw at this zoom: flood zones below street zoom, public land close in.
   function overlaysHidden(ov, z) {
-    return (ov || []).map(overlayById).filter((o) => o && z < o.minZoom);
+    return (ov || []).map(overlayById).filter((o) => o && (z < o.minZoom || z > (o.maxZoom || Infinity)));
   }
 
   return {
@@ -763,6 +767,6 @@
     PARCEL_MIN_ZOOM, CELL_Z, PARCEL_SOURCES, PARCEL_COVERAGE, PARCEL_HOSTS, PARCEL_GAPS, parcelSourcesFor, parcelGapAt, cellsFor, cellBox, parcelQueryUrl,
     parcelFields, cleanText, tidyAddress, safeLink, polysAcres, inParcel, normParcel, parseParcels, parcelSamples, parcelBand,
     parcelTier, parcelFacts, parcelZillowUrl,
-    OVERLAYS, OVERLAY_IDS, OVERLAY_HOSTS, overlayById, tileBox3857, overlayTileUrl, overlaysHidden, zoomInHint
+    OVERLAYS, OVERLAY_IDS, OVERLAY_HOSTS, overlayById, tileBox3857, overlayTileUrl, overlaysHidden, zoomInHint, zoomOutHint
   };
 });

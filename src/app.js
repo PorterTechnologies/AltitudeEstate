@@ -153,7 +153,7 @@
   const ovLayers = {};
   function ovLayer(o) {
     if (ovLayers[o.id]) return ovLayers[o.id];
-    const opts = { pane: 'overlays', className: 'ov ov-' + o.id, minZoom: o.minZoom, zIndex: o.z, opacity: o.opacity || 1,
+    const opts = { pane: 'overlays', className: 'ov ov-' + o.id, minZoom: o.minZoom, maxZoom: o.maxZoom || 17, zIndex: o.z, opacity: o.opacity || 1,
       maxNativeZoom: o.maxNativeZoom || 17, attribution: o.attr,
       def: o, scale: (window.devicePixelRatio || 1) >= 1.5 ? 2 : 1 };
     ovLayers[o.id] = o.kind === 'tile' ? L.tileLayer(o.url, opts) : new OvLayer('', opts);
@@ -571,7 +571,9 @@
     let msg = S.hl && S.slope && z < 12 ? 'Slope filter is rough at this zoom. Zoom in for lot-level detail.' : '';
     if (!msg) {
       const wait = S.parcels && z >= 12 && z < C.PARCEL_MIN_ZOOM && parcelsCovered() ? ['property lines'] : [];
-      msg = C.zoomInHint(wait.concat(C.overlaysHidden(S.ov, z).map((o) => o.label)));
+      const hid = C.overlaysHidden(S.ov, z);
+      msg = [C.zoomInHint(wait.concat(hid.filter((o) => z < o.minZoom).map((o) => o.label))),
+        C.zoomOutHint(hid.filter((o) => z >= o.minZoom).map((o) => o.label))].filter(Boolean).join(' ');
     }
     h.textContent = msg;
     h.hidden = !msg || !info.hidden || !results.hidden;

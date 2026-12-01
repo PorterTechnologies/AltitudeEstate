@@ -1,13 +1,13 @@
 # Test cases
 
-278 automated tests: 161 unit tests of the app's logic, listing feeds and build (Node's built-in runner, no dependencies) and 117 browser test cases of the built page (Playwright + pytest): 84 in headless Chromium at phone and desktop size, and 33 phone cases on an Android profile (Chromium) and iPhone profiles (WebKit, Safari's engine). CI runs all of them on every pull request and before every publish; a failing test stops the deploy.
+281 automated tests: 163 unit tests of the app's logic, listing feeds and build (Node's built-in runner, no dependencies) and 118 browser test cases of the built page (Playwright + pytest): 85 in headless Chromium at phone and desktop size, and 33 phone cases on an Android profile (Chromium) and iPhone profiles (WebKit, Safari's engine). CI runs all of them on every pull request and before every publish; a failing test stops the deploy.
 
 The browser tests run against a local server that makes synthetic elevation tiles from a known formula, and a grid of square test lots from a fake parcel service, so readouts and lot scores are checked against true values, offline. Place search and geolocation are mocked; every other outside request is blocked.
 
 ```sh
-npm ci && npm run test:unit                      # 161 unit tests
+npm ci && npm run test:unit                      # 163 unit tests
 pip install -r requirements-dev.txt && python3 -m playwright install chromium webkit
-npm run test:e2e                                  # builds, then 116 browser test cases
+npm run test:e2e                                  # builds, then 118 browser test cases
 ```
 
 ## Unit tests (`test/unit`)
@@ -219,6 +219,8 @@ The RESO reference server workflow (`reso-reference.yml`) also runs `tools/inges
 | U157 | Looking up a feature by id finds each one and nothing else |
 | U158 | The built page allows the feature hosts in `img-src` only, not `connect-src` |
 | U159 | The zoom hint names everything that waits on zoom, such as "property lines and flood zones" |
+| U160 | Flood tiles ask for twice the pixels at the same dpi, so every zoom-14 tile is inside FEMA's drawing scale |
+| U161 | Public land stops past zoom 11, where its zoom-9 tiles blur, and the hint says to zoom out |
 | U162 | Davidson reads Metro Nashville parcels with fixed fields and leaves stacked condo floors out |
 | U163 | The eight uncovered Tennessee counties are named where the view sits, and covered places are not |
 
@@ -341,3 +343,4 @@ The services' image requests are answered with a stand-in PNG, so these check wh
 | O10 | The theme button retints features that are already on |
 | O11 | All seven at once load from each service, show their credits and break no policy |
 | O12 | On a phone (Pixel 7 and iPhone 14) the whole menu fits or scrolls (2 cases) |
+| O13 | Public land hides past zoom 11 with a zoom-out hint, and flood tiles ask for 512 px at 96 dpi |

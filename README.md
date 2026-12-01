@@ -16,7 +16,7 @@ Built for families scouting rural property, where elevation shapes the climate a
 - **Type it your way:** elevation boxes take `1,800`, `2.5k` or `900m`.
 - **For sale on this map:** pick houses or land, price, beds, baths and lot size, then open Zillow (searching exactly the area on your map, with every filter) or Realtor.com (the ZIP or town at the map centre) in a new tab. Altitude Estate has no listings of its own.
 - **Property lines in your band:** from lot zoom (14) up, lots in Tennessee (all 95 counties) and Limestone County, Alabama are outlined from the public parcel maps. A lot at least half inside your range is filled in the highlight colour, a lot partly inside is dashed, and the rest fade; "Only lots mostly in range" hides the rest. Tap a lot for its address, owner on record, acres, the height span it covers and how much of it is in your range, with a Zillow search framed on that lot and, in Tennessee, a link to its state tax record.
-- **Map features:** in the layers menu, switch on state lines, county lines, lakes, rivers and streams, fault lines, national forests, parks and public land, and FEMA flood zones (from street zoom, 14, up). Each is tinted to read on the dark or light theme.
+- **Map features:** in the layers menu, switch on state lines, county lines, lakes, rivers and streams, fault lines, national forests, parks and public land (up to zoom 11, past which its data gets too coarse), and FEMA flood zones (from street zoom, 14, up). Each is tinted to read on the dark or light theme.
 - **Phone-friendly:** the bottom sheet opens with a tap on Adjust or a swipe, and the range slider moves by drag or by tapping the track.
 
 ## Privacy
@@ -66,7 +66,7 @@ npm ci                 # Leaflet 1.9.4
 python3 build.py       # writes dist/index.html
 ```
 
-There are 278 tests, listed in [TESTS.md](TESTS.md): 161 unit tests of the logic, listing feeds and build, and 117 browser test cases of the built page against synthetic terrain and a synthetic parcel grid with known values, in headless Chromium at phone and desktop size plus Android (Chromium) and iPhone (WebKit) phone profiles.
+There are 281 tests, listed in [TESTS.md](TESTS.md): 163 unit tests of the logic, listing feeds and build, and 118 browser test cases of the built page against synthetic terrain and a synthetic parcel grid with known values, in headless Chromium at phone and desktop size plus Android (Chromium) and iPhone (WebKit) phone profiles.
 
 ```sh
 npm run test:unit                                   # Node only
