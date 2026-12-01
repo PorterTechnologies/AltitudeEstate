@@ -275,6 +275,22 @@ def test_P15_a_dead_parcel_service_says_so_without_breaking_the_map(open_app):
     assert [e for e in a.errors if "pageerror" in e] == []
 
 
+def test_P18_a_county_with_no_public_lines_is_named_not_called_broken(open_app):
+    # Knoxville sits in a county the statewide layer skips; its empty answer is a known gap, not a fault.
+    a = open_app(phone=False, parcels=parcel_source(path="/parcels/empty"))
+    a.view(35.96, -83.92, 15)
+    a.page.wait_for_function("() => window.__ae.parcels().loading === 0 && window.__ae.parcels().status.includes('County')",
+                             timeout=30000)
+    st = lots(a)["status"]
+    assert st == "Knox County’s property lines aren’t available here yet.", st
+    assert lots(a)["list"] == []
+    # Where lots do come back, the gap note never shows: the test grid fills the same view.
+    b = open_app(phone=False)
+    b.view(35.96, -83.92, 15)
+    p = wait_lots(b)
+    assert "County" not in p["status"] and "in view" in p["status"], p["status"]
+
+
 def test_P16_light_theme_redraws_outlines_dark(desk):
     go(desk)
     desk.open_sheet()

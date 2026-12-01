@@ -259,6 +259,7 @@
   // web-map cell and cached. Each lot's ground is sampled from the same elevation tiles as the overlay, so a
   // lot reads 'in' when at least half of it is in the band, 'part' when some is, and 'out' when none is.
   const PSRC = Array.isArray(CFG.parcelSources) ? CFG.parcelSources : C.PARCEL_SOURCES;
+  const PGAPS = Array.isArray(CFG.parcelGaps) ? CFG.parcelGaps : C.PARCEL_GAPS;
   const PDZ = Math.min(CFG.demMaxZoom, 14);   // one DEM zoom for scoring, so a lot scores the same at any map zoom
   const parcelRenderer = L.canvas({ pane: 'parcels', padding: 0.3 });
   const parcelGroup = L.layerGroup();
@@ -431,7 +432,9 @@
       else if (map.getZoom() < C.PARCEL_MIN_ZOOM) t = 'Zoom in closer to see property lines.';
       else {
         const v = viewCounts(), failed = viewIds.some((id) => (pcells.get(id) || {}).state === 'fail');
+        const c = map.getCenter(), gap = v.all ? '' : C.parcelGapAt(c.lng, c.lat, PGAPS, PSRC);
         if (pLoading) t = 'Loading property lines…';
+        else if (gap) t = gap + ' County’s property lines aren’t available here yet.';
         else if (!v.all && failed) t = 'Property lines aren’t loading right now. Try again in a minute.';
         else t = v.all + (v.all === 1 ? ' lot' : ' lots') + ' in view' + (S.hl ? ', ' + v.hit + ' ' + inWord() + '.' : '.');
         if (S.hl && v.all) lotsT = v.hit ? v.hit + (v.hit === 1 ? ' lot' : ' lots') + ' on this map ' + (v.hit === 1 ? 'is ' : 'are ') + inWord() + '. Tap one for its acres and a listing check.'

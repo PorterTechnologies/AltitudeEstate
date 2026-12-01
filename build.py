@@ -26,7 +26,7 @@ IMG_HOSTS = ["https://basemaps.cartocdn.com", "https://basemap.nationalmap.gov",
              "https://services.arcgis.com", "https://hazards.fema.gov"]
 # The parcel hosts must match PARCEL_HOSTS in src/core.js (a unit test checks they do).
 CONNECT_HOSTS = ["https://s3.amazonaws.com", "https://nominatim.openstreetmap.org",
-                 "https://services1.arcgis.com", "https://geoviewer.cot.tn.gov", "https://gis.limestonecounty-al.gov"]
+                 "https://services1.arcgis.com", "https://services2.arcgis.com", "https://gis.limestonecounty-al.gov"]
 
 
 def read(p):

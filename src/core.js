@@ -458,38 +458,50 @@
 
   /* ---------- property lines: public parcel maps, scored against the elevation band ---------- */
   // Public, keyless county and state parcel services (ArcGIS REST). bbox is [west, south, east, north].
-  // Tennessee's statewide layer skips nine counties that keep their own assessment systems; the
-  // Comptroller publishes those separately, so they are listed one by one. Fields are null where the
-  // county's layer has no fixed schema, and parcelFields() then guesses from the attribute names.
+  // Tennessee's statewide layer skips nine counties that keep their own assessment systems. Davidson
+  // comes from Metro Nashville's own layer (stacked condo floors left out, so a tower reads as one lot);
+  // the other eight have no public keyless layer since the Comptroller took its copy down, so they are
+  // listed in PARCEL_GAPS and the app says so there instead of claiming a fault. Fields are null where
+  // a layer has no fixed schema, and parcelFields() then guesses from the attribute names.
   const PARCEL_MIN_ZOOM = 14;
   const CELL_Z = 14;            // parcels are fetched and cached per web-map tile at this zoom
   const TN_BOX = [-90.32, 34.98, -81.64, 36.68];
   const TN_FIELDS = { owner: 'OWNER', owner2: 'OWNER2', addr: 'ADDRESS', acres: 'DEEDAC', pid: 'PARCELID', county: 'COUNTY_NAME', link: 'LINK_TPAD' };
-  const TN_OTHER = 'https://geoviewer.cot.tn.gov/arcgis/rest/services/GeoViewer/NonImpact_Parcels/MapServer/';
   const PARCEL_SOURCES = [
     { id: 'tn', state: 'TN', url: 'https://services1.arcgis.com/YuVBSS7Y1of2Qud1/arcgis/rest/services/Tennessee_Property_Boundaries_Public_Use/FeatureServer/0',
-      bbox: TN_BOX, max: 2000, fields: TN_FIELDS, linkHost: 'assessment.cot.tn.gov', credit: 'Tennessee Comptroller of the Treasury' }
-  ].concat([
-    [1, 'Davidson', [-87.055, 35.968, -86.512, 36.406]],
-    [2, 'Hamilton', [-85.476, 34.983, -84.942, 35.459]],
-    [3, 'Knox', [-84.269, 35.796, -83.651, 36.187]],
-    [4, 'Montgomery', [-87.641, 36.313, -87.113, 36.642]],
-    [5, 'Rutherford', [-86.700, 35.618, -86.139, 36.099]],
-    [6, 'Shelby', [-90.305, 34.993, -89.633, 35.409]],
-    [8, 'Williamson', [-87.215, 35.696, -86.599, 36.054]],
-    [9, 'Chester', [-88.843, 35.247, -88.352, 35.592]],
-    [10, 'Hickman', [-87.744, 35.609, -87.201, 35.994]]
-  ].map(([n, county, bbox]) => ({ id: 'tn-' + county.toLowerCase(), state: 'TN', county, url: TN_OTHER + n, bbox, max: 1000, fields: null,
-    credit: 'Tennessee Comptroller of the Treasury' })), [
+      bbox: TN_BOX, max: 2000, fields: TN_FIELDS, linkHost: 'assessment.cot.tn.gov', credit: 'Tennessee Comptroller of the Treasury' },
+    { id: 'tn-davidson', state: 'TN', county: 'Davidson', url: 'https://services2.arcgis.com/HdTo6HJqh92wn4D8/arcgis/rest/services/Parcels_view/FeatureServer/0',
+      bbox: [-87.055, 35.968, -86.512, 36.406], max: 1000, where: "FEATURETYPE NOT IN ('Multistory Cond','Multistory Comm')",
+      fields: { owner: 'Owner', addr: 'PropAddr', city: 'PropCity', acres: 'Acres', pid: 'STANPAR' },
+      credit: 'Metro Nashville Planning Department and Assessor of Property' },
     { id: 'al-limestone', state: 'AL', county: 'Limestone', url: 'https://gis.limestonecounty-al.gov/arcgis/rest/services/Limestone_Parcels/MapServer/0',
       bbox: [-87.27, 34.55, -86.76, 35.01], max: 2000, credit: 'Limestone County, Alabama',
       fields: { owner: 'OwnerName', owner2: 'OwnerName2', addr: 'PropertyAddr1', city: 'PropertyCity', acres: 'CALC_ACRE', pid: 'ParcelNo' } }
-  ]);
-  const PARCEL_COVERAGE = 'Tennessee and Limestone County, Alabama';
+  ];
+  // Tennessee counties the statewide layer leaves out and no public layer fills (rough boxes).
+  const PARCEL_GAPS = Object.freeze([
+    ['Hamilton', [-85.476, 34.983, -84.942, 35.459]],
+    ['Knox', [-84.269, 35.796, -83.651, 36.187]],
+    ['Montgomery', [-87.641, 36.313, -87.113, 36.642]],
+    ['Rutherford', [-86.700, 35.618, -86.139, 36.099]],
+    ['Shelby', [-90.305, 34.993, -89.633, 35.409]],
+    ['Williamson', [-87.215, 35.696, -86.599, 36.054]],
+    ['Chester', [-88.843, 35.247, -88.352, 35.592]],
+    ['Hickman', [-87.744, 35.609, -87.201, 35.994]]
+  ].map(([county, bbox]) => Object.freeze({ county, bbox: Object.freeze(bbox) })));
+  const PARCEL_COVERAGE = 'most of Tennessee and Limestone County, Alabama';
   const PARCEL_HOSTS = [...new Set(PARCEL_SOURCES.map((s) => new URL(s.url).origin))];
 
   const boxHit = (a, b) => a[0] <= b[2] && a[2] >= b[0] && a[1] <= b[3] && a[3] >= b[1];
   function parcelSourcesFor(box, list) { return (list || PARCEL_SOURCES).filter((s) => boxHit(s.bbox, box)); }
+  // The gap county a point falls in, or ''. Davidson's box overlaps Williamson's and Rutherford's, so a
+  // point inside a source's own county box is never a gap.
+  function parcelGapAt(lng, lat, gaps, list) {
+    const pt = [lng, lat, lng, lat];
+    if ((list || PARCEL_SOURCES).some((s) => s.county && boxHit(s.bbox, pt))) return '';
+    const g = (gaps || PARCEL_GAPS).find((x) => boxHit(x.bbox, pt));
+    return g ? g.county : '';
+  }
 
   // Web-map tile cells (x, y at CELL_Z) covering a lon/lat box, and each cell's own box.
   function lonToTile(lng, z) { return Math.floor((lng + 180) / 360 * Math.pow(2, z)); }
@@ -513,7 +525,7 @@
     const r = (v) => (+v).toFixed(6);
     const fields = src.fields ? [...new Set(Object.values(src.fields))].join(',') : '*';
     return src.url + '/query?' + new URLSearchParams({
-      where: '1=1', geometry: box.map(r).join(','), geometryType: 'esriGeometryEnvelope', inSR: '4326',
+      where: src.where || '1=1', geometry: box.map(r).join(','), geometryType: 'esriGeometryEnvelope', inSR: '4326',
       spatialRel: 'esriSpatialRelIntersects', outFields: fields, returnGeometry: 'true', outSR: '4326',
       geometryPrecision: '6', resultRecordCount: String(src.max || 1000), f: 'geojson'
     }).toString();
@@ -752,7 +764,7 @@
     validLatLng, parseLL, parseFt, parseHash, formatHash, shareUrl, gmapsUrl,
     infoFacts, rangeLabel, summary, nominatimUrl, parseNominatim,
     PROP_KEY, PTYPES, PRICES, ROOMS, ACRES, PDEF, sanitizeProp, propLabel, money, zillowUrl, reverseUrl, parseReverse, realtorUrl,
-    PARCEL_MIN_ZOOM, CELL_Z, PARCEL_SOURCES, PARCEL_COVERAGE, PARCEL_HOSTS, parcelSourcesFor, cellsFor, cellBox, parcelQueryUrl,
+    PARCEL_MIN_ZOOM, CELL_Z, PARCEL_SOURCES, PARCEL_COVERAGE, PARCEL_HOSTS, PARCEL_GAPS, parcelSourcesFor, parcelGapAt, cellsFor, cellBox, parcelQueryUrl,
     parcelFields, cleanText, tidyAddress, safeLink, polysAcres, inParcel, normParcel, parseParcels, parcelSamples, parcelBand,
     parcelTier, parcelFacts, parcelZillowUrl,
     OVERLAYS, OVERLAY_IDS, OVERLAY_HOSTS, overlayById, tileBox3857, overlayTileUrl, overlaysHidden, zoomInHint, zoomOutHint
