@@ -1,0 +1,17 @@
+{
+  "@odata.context": "http://localhost:8080/$metadata#Property",
+  "@odata.count": 5,
+  "value": [
+    { "ListingKey": "TN-1001", "ListingId": "1001", "StandardStatus": "Active", "PropertyType": "Land", "PropertySubType": "Unimproved Land",
+      "ListPrice": 189000, "UnparsedAddress": "0 Ridge Top Rd", "City": "Sevierville", "StateOrProvince": "tn", "PostalCode": "37876",
+      "CountyOrParish": "Sevier", "Latitude": 35.861, "Longitude": -83.552, "LotSizeAcres": 12.4, "InternetEntireListingDisplayYN": true,
+      "InternetAddressDisplayYN": true, "ModificationTimestamp": "2026-11-20T14:05:00Z", "ListOfficeName": "Smoky Ridge Realty" },
+    { "ListingKey": "TN-1002", "StandardStatus": "Active Under Contract", "PropertyType": "Residential", "PropertySubType": "Cabin",
+      "ListPrice": "$425,000", "City": "Sevierville", "StateOrProvince": "TN", "Latitude": "35.902", "Longitude": "-83.601",
+      "LotSizeSquareFeet": 87120, "BedroomsTotal": 3, "BathroomsTotalInteger": 2, "YearBuilt": 1998, "InternetAddressDisplayYN": false,
+      "UnparsedAddress": "12 Hidden Hollow Way" },
+    { "ListingKey": "TN-1003", "StandardStatus": "Active", "PropertyType": "Land", "Latitude": 35.95, "Longitude": -83.5,
+      "InternetEntireListingDisplayYN": false, "UnparsedAddress": "Should never be shown" }
+  ],
+  "@odata.nextLink": "http://localhost:8080/Property?$skip=3&$top=3"
+}

@@ -1,0 +1,4 @@
+{
+  "value": [ { "ListingKey": "X-1", "Latitude": 35.9, "Longitude": -83.5 } ],
+  "@odata.nextLink": "https://collector.example.net/Property?$skip=1"
+}

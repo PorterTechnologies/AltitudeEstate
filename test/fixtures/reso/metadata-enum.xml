@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A trimmed $metadata document in the shape the RESO reference server sends in enum-type mode. -->
+<edmx:Edmx Version="4.0" xmlns:edmx="http://docs.oasis-open.org/odata/ns/edmx">
+  <edmx:DataServices>
+    <Schema Namespace="org.reso.metadata" xmlns="http://docs.oasis-open.org/odata/ns/edm">
+      <EntityType Name="Property">
+        <Key><PropertyRef Name="ListingKey"/></Key>
+        <Property Name="ListingKey" Type="Edm.String"/>
+        <Property Name="ListingId" Type="Edm.String"/>
+        <Property Name="StandardStatus" Type="org.reso.metadata.enums.StandardStatus"/>
+        <Property Name="PropertyType" Type="org.reso.metadata.enums.PropertyType"/>
+        <Property Name="ListPrice" Type="Edm.Decimal"/>
+        <Property Name="City" Type="Edm.String"/>
+        <Property Name="StateOrProvince" Type="org.reso.metadata.enums.StateOrProvince"/>
+        <Property Name="Latitude" Type="Edm.Decimal"/>
+        <Property Name="Longitude" Type="Edm.Decimal"/>
+        <Property Name="LotSizeAcres" Type="Edm.Decimal"/>
+        <Property Name="ModificationTimestamp" Type="Edm.DateTimeOffset"/>
+        <Property Name="StreetName" Type="Edm.String"/>
+      </EntityType>
+      <EntityType Name="Member">
+        <Property Name="MemberKey" Type="Edm.String"/>
+        <Property Name="ListPrice" Type="Edm.String"/>
+      </EntityType>
+    </Schema>
+    <Schema Namespace="org.reso.metadata.enums" xmlns="http://docs.oasis-open.org/odata/ns/edm">
+      <EnumType Name="StandardStatus">
+        <Member Name="Active"/>
+        <Member Name="ActiveUnderContract"/>
+        <Member Name="Closed"/>
+      </EnumType>
+      <EnumType Name="PropertyType">
+        <Member Name="Land"/>
+        <Member Name="Residential"/>
+      </EnumType>
+    </Schema>
+  </edmx:DataServices>
+</edmx:Edmx>

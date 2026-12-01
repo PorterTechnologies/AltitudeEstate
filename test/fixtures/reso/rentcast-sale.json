@@ -1,0 +1,26 @@
+[
+  {
+    "id": "455-Old-Valley-Rd,-Sevierville,-TN-37876",
+    "formattedAddress": "455 Old Valley Rd, Sevierville, TN 37876",
+    "addressLine1": "455 Old Valley Rd",
+    "city": "Sevierville", "state": "TN", "zipCode": "37876", "county": "Sevier",
+    "latitude": 35.881, "longitude": -83.452,
+    "propertyType": "Single Family",
+    "bedrooms": 3, "bathrooms": 2.5, "squareFootage": 1850, "lotSize": 217800, "yearBuilt": 2004,
+    "status": "Active", "price": 529000,
+    "listingType": "Standard",
+    "listedDate": "2026-10-02T00:00:00.000Z", "lastSeenDate": "2026-11-28T09:12:44.123Z", "daysOnMarket": 57,
+    "mlsName": "GreatSmokyMountains", "mlsNumber": "301122",
+    "listingAgent": { "name": "Pat Example", "phone": "5555550100", "email": "agent@example.com" },
+    "listingOffice": { "name": "Example Mountain Realty", "phone": "5555550101" }
+  },
+  {
+    "id": "Lot-7-Summit-Dr,-Fort-Payne,-AL-35967",
+    "formattedAddress": "Lot 7 Summit Dr, Fort Payne, AL 35967",
+    "city": "Fort Payne", "state": "AL", "zipCode": "35967", "county": "DeKalb",
+    "latitude": 34.444, "longitude": -85.719,
+    "propertyType": "Land", "lotSize": 435600,
+    "status": "Inactive", "price": 99000
+  },
+  { "formattedAddress": "No id, so it is skipped", "latitude": 34.4, "longitude": -85.7 }
+]
