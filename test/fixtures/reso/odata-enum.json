@@ -1,0 +1,8 @@
+{
+  "value": [
+    { "ListingKey": "E-1", "StandardStatus": "ActiveUnderContract", "PropertyType": "ResidentialIncome", "PropertySubType": "SingleFamilyResidence",
+      "Latitude": 34.77, "Longitude": -86.97, "StateOrProvince": "AL" },
+    { "ListingKey": "E-2", "StandardStatus": "org.reso.metadata.enums.StandardStatus'ComingSoon'", "PropertyType": "Land",
+      "Latitude": 34.80, "Longitude": -86.95 }
+  ]
+}

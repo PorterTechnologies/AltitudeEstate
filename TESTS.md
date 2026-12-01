@@ -1,11 +1,11 @@
 # Test cases
 
-203 automated tests: 101 unit tests of the app's logic and build (Node's built-in runner, no dependencies) and 102 browser test cases of the built page (Playwright + pytest): 71 in headless Chromium at phone and desktop size, and 31 phone cases on an Android profile (Chromium) and iPhone profiles (WebKit, Safari's engine). CI runs all of them on every pull request and before every publish; a failing test stops the deploy.
+242 automated tests: 140 unit tests of the app's logic, listing feeds and build (Node's built-in runner, no dependencies) and 102 browser test cases of the built page (Playwright + pytest): 71 in headless Chromium at phone and desktop size, and 31 phone cases on an Android profile (Chromium) and iPhone profiles (WebKit, Safari's engine). CI runs all of them on every pull request and before every publish; a failing test stops the deploy.
 
 The browser tests run against a local server that makes synthetic elevation tiles from a known formula, and a grid of square test lots from a fake parcel service, so readouts and lot scores are checked against true values, offline. Place search and geolocation are mocked; every other outside request is blocked.
 
 ```sh
-npm ci && npm run test:unit                      # 101 unit tests
+npm ci && npm run test:unit                      # 140 unit tests
 pip install -r requirements-dev.txt && python3 -m playwright install chromium webkit
 npm run test:e2e                                  # builds, then 102 browser test cases
 ```
@@ -147,6 +147,54 @@ npm run test:e2e                                  # builds, then 102 browser tes
 | U99 | Tiers: half or more is in, some is part, none is out, highlight off is plain |
 | U100 | Lot facts read as acres, a height span, the share and the county |
 | U101 | The per-lot Zillow link frames that lot closely and keeps the filters |
+
+### Listing feeds in RESO format (`reso.test.js`)
+
+Fixtures are in `test/fixtures/reso`: OData pages (with a same-origin next link, a cross-origin one and an error), enum-type records, two `$metadata` documents and a RentCast page. No test touches the network.
+
+| ID | Checks |
+|---|---|
+| U102 | The model uses RESO Data Dictionary field names; `$select` leaves out our own source tag |
+| U103 | Enum-type lookup values come back as standard names |
+| U104 | A clean record keeps its fields, with prices and coordinates read from text |
+| U105 | IDX: a listing kept off the internet is dropped |
+| U106 | IDX: a hidden address is blanked and never rebuilt from street parts |
+| U107 | Records with no key or no usable location are dropped |
+| U108 | Lot size falls back to square feet, then to LotSizeArea and its units |
+| U109 | Nonsense prices, years, counts and dates are blanked |
+| U110 | Text is trimmed, stripped of control characters and capped |
+| U111 | A missing address is built from the street parts |
+| U112 | The box filter uses ge/le on Latitude and Longitude |
+| U113 | Lookups are quoted strings in string mode and qualified members in enum-type mode |
+| U114 | Quotes inside a value are doubled, so a value cannot break out of the filter |
+| U115 | A changed-since date becomes a ModificationTimestamp filter |
+| U116 | The query selects our fields, orders by key and clamps `$top` |
+| U117 | `$metadata` tells enum-type servers from string servers and gives the namespace |
+| U118 | `$select` is narrowed to fields the server's Property entity has |
+| U119 | An OData page gives records, the count and a same-origin next link |
+| U120 | A next link to another origin is never followed |
+| U121 | An OData error or a non-object answer throws with the server's message |
+| U122 | Enum-type records come back with standard names |
+| U123 | A RentCast sale listing maps onto RESO fields |
+| U124 | RentCast listings keep agent and office names but no phone or email |
+| U125 | Every RentCast type has a standard RESO type and sub type |
+| U126 | A RentCast search is the circle around the box, capped at 100 miles |
+| U127 | RESO types turn into RentCast types for the search |
+| U128 | Ingest pages through a RESO server, trims to the box and drops repeats |
+| U129 | The bearer token goes in a header on every page, never in a URL |
+| U130 | Ingest stops at maxPages and flags the result as cut short |
+| U131 | Ingest stops at maxRecords, even part way through a page |
+| U132 | A server error stops ingest with its message |
+| U133 | The RentCast adapter pages by offset while pages come back full; the key stays in a header |
+| U134 | The RentCast adapter reads the fixture page and drops what falls outside the box |
+| U135 | A RentCast error message stops ingest |
+| U136 | GeoJSON output is lon/lat points with the format named, and reads back the same |
+| U137 | Reading a GeoJSON file cleans it again, so a hidden listing cannot be slipped in |
+| U138 | With no next link, a full page asks again with `$skip`; a short page ends it |
+| U139 | A server's next link wins over `$skip` paging |
+| U140 | Ingest says why records were dropped |
+
+The RESO reference server workflow (`reso-reference.yml`) also runs `tools/ingest.mjs` against the seeded reference server in string and enum-type modes and checks the output with `test/reso_reference_check.mjs`. Those runs are not counted above.
 
 ## Browser tests (`test/e2e/test_app.py`)
 

@@ -38,6 +38,19 @@ Elevation and slope are estimates from public terrain data, not a survey. Proper
 
 The whole app is one self-contained `index.html`: [Leaflet](https://leafletjs.com/) plus vanilla JavaScript, with no framework and no server. The pure logic lives in `src/core.js` (unit-tested under Node) and the page wiring in `src/app.js`. A Content-Security-Policy, built with hashes of the inline code, allows only the page's own scripts and the map, elevation and search hosts. The browser decodes Terrarium-encoded elevation tiles, derives slope and hillshade with Horn's method, and paints the overlay into one canvas per view, so dragging a slider recolours the map in a single pass. Point readouts always use the most detailed tiles, whatever the zoom.
 
+## Listing feeds (RESO)
+
+Not on the map yet. This is the groundwork for showing for-sale listings from a licensed feed.
+
+- **Format:** every listing is a RESO Data Dictionary 2.0 Property record (`ListingKey`, `StandardStatus`, `PropertyType`, `ListPrice`, `Latitude`, `Longitude`, `LotSizeAcres` and so on), the format every MLS shares. The logic is in [`src/reso.js`](src/reso.js).
+- **RESO Web API:** an adapter for the OData feed MLSs serve to members and licensed vendors. It builds `$filter` queries for a map box, statuses and property types, reads `$metadata` to tell whether lookups are plain strings or enum types (`--enum string` forces plain literals for servers that only match those), and only asks for fields the server has. It pages by `@odata.nextLink` when the server sends one, and only on the server's own origin so the token never goes anywhere else; otherwise it pages with `$skip`.
+- **RentCast:** the first adapter, mapped onto the same RESO fields. It keeps agent and office names but no phone numbers or emails.
+- **IDX display rules:** a listing marked `InternetEntireListingDisplayYN = false` is dropped, and `InternetAddressDisplayYN = false` hides the street address.
+- **Ingest tool:** [`tools/ingest.mjs`](tools/ingest.mjs) writes one GeoJSON file for a box. Keys come only from the environment (`RESO_TOKEN`, `RENTCAST_API_KEY`), never from the page, because a static page cannot keep a secret. The plan is for CI to run it with a repository secret and publish the file beside the page.
+- **Reference test:** [`.github/workflows/reso-reference.yml`](.github/workflows/reso-reference.yml) runs the ingest against RESO's own [reference server](https://github.com/RESOStandards/reso-tools) and its seeded sample listings, in both string and enum-type modes.
+
+Before any of this goes live, two licence points need checking: whether RentCast's terms allow its listings on a public page, and the display rules of whichever MLS grants a feed. Listings are never scraped from Zillow, Redfin or Realtor.com; their terms forbid it.
+
 ## Build and test
 
 ```sh
@@ -45,7 +58,7 @@ npm ci                 # Leaflet 1.9.4
 python3 build.py       # writes dist/index.html
 ```
 
-There are 203 tests, listed in [TESTS.md](TESTS.md): 101 unit tests of the logic and build, and 102 browser test cases of the built page against synthetic terrain and a synthetic parcel grid with known values, in headless Chromium at phone and desktop size plus Android (Chromium) and iPhone (WebKit) phone profiles.
+There are 242 tests, listed in [TESTS.md](TESTS.md): 140 unit tests of the logic, listing feeds and build, and 102 browser test cases of the built page against synthetic terrain and a synthetic parcel grid with known values, in headless Chromium at phone and desktop size plus Android (Chromium) and iPhone (WebKit) phone profiles.
 
 ```sh
 npm run test:unit                                   # Node only

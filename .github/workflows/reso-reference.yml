@@ -1,0 +1,104 @@
+name: RESO reference server
+
+# Runs the listing ingest against RESO's own reference server (RESOStandards/reso-tools), seeded with its
+# sample records, in both of the ways a server can write lookups: plain strings and enum types. No account,
+# key or outside service is involved; the token is the reference server's "any token works" test value.
+on:
+  pull_request:
+    paths:
+      - src/reso.js
+      - tools/ingest.mjs
+      - test/reso_reference_check.mjs
+      - test/fixtures/reso/**
+      - .github/workflows/reso-reference.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: reso-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ingest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        enum: [string, enum-type]
+    env:
+      ENUM_MODE: ${{ matrix.enum }}
+      RESO_TOKEN: reference-server-test
+      BASE: http://localhost:8080
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 26
+      - name: Fetch the RESO reference server
+        run: git clone --depth 1 https://github.com/RESOStandards/reso-tools.git "$RUNNER_TEMP/reso-tools"
+      # The server's own seed step fails in enum-type mode (it writes Lookup rows, and enum-type mode has no
+      # Lookup table), so every job seeds in string mode and then restarts the server in its own mode on
+      # the same database.
+      - name: Start it (SQLite, string mode) and seed the sample records
+        working-directory: ${{ runner.temp }}/reso-tools/reso-reference-server
+        run: |
+          docker compose --profile sqlite up -d --build server-sqlite
+          for i in $(seq 1 90); do curl -fsS "$BASE/health" >/dev/null 2>&1 && break; sleep 2; done
+          curl -fsS "$BASE/health"; echo
+          docker compose --profile sqlite --profile seed-sqlite up --exit-code-from seed-sqlite seed-sqlite
+      - name: Check the seed loaded listings
+        run: |
+          N=$(curl -fsS -H "Authorization: Bearer $RESO_TOKEN" "$BASE/Property?\$top=1&\$count=true" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s)["@odata.count"]||0))')
+          echo "Property records: $N"
+          if [ "$N" -lt 10 ]; then echo "::error::The reference server seeded only $N Property records"; exit 1; fi
+      - name: Restart the server in ${{ matrix.enum }} mode
+        working-directory: ${{ runner.temp }}/reso-tools/reso-reference-server
+        run: |
+          # The compose file pins ENUM_MODE to string; an override file sets this job's mode.
+          printf 'services:\n  server-sqlite:\n    environment:\n      ENUM_MODE: %s\n' "$ENUM_MODE" > docker-compose.override.yml
+          docker compose --profile sqlite up -d --force-recreate server-sqlite
+          for i in $(seq 1 90); do
+            docker compose --profile sqlite logs server-sqlite | grep -q "Enum mode: $ENUM_MODE" && curl -fsS "$BASE/health" >/dev/null 2>&1 && break
+            sleep 2
+          done
+          docker compose --profile sqlite logs server-sqlite | grep "Enum mode" | tail -1 | grep -q "$ENUM_MODE"
+          curl -fsS "$BASE/health"; echo
+      - name: What the server says about itself
+        run: |
+          curl -fsS -H "Authorization: Bearer $RESO_TOKEN" "$BASE/\$metadata" | grep -o '<EnumType Name="StandardStatus"\|<EntityType Name="Property"' | sort | uniq -c || true
+          curl -fsS -H "Authorization: Bearer $RESO_TOKEN" "$BASE/Property?\$top=1&\$count=true" | head -c 1500; echo
+      - name: Ingest everything, in small pages, reading the enum mode from $metadata
+        run: |
+          node tools/ingest.mjs --source reso --base "$BASE" --status any --top 7 --out all.geojson
+          grep -q '"enumStyle": "'"$ENUM_MODE"'"' all.geojson
+      - name: Check every listing
+        run: node test/reso_reference_check.mjs all.geojson --min 10
+      # The reference server's filter compares a qualified enum literal (ns.StandardStatus'Active') with the
+      # stored text as a whole string, so it never matches. OData 4.01 also lets a client compare an enum
+      # with a plain string literal, which this server does match, so the filter step asks that way.
+      # The qualified form, which certified enum-type servers take, is covered by unit test U113.
+      - name: Ingest Active only
+        run: node tools/ingest.mjs --source reso --base "$BASE" --status Active --enum string --out active.geojson
+      - name: Check the status filter held
+        run: node test/reso_reference_check.mjs active.geojson --min 1 --status Active
+      - name: Ingest one box around the first listing
+        run: |
+          BOX=$(node -e 'const g=JSON.parse(require("fs").readFileSync("all.geojson","utf8"));const [x,y]=g.features[0].geometry.coordinates;console.log([x-0.05,y-0.05,x+0.05,y+0.05].map(v=>v.toFixed(5)).join(","))')
+          echo "box $BOX"
+          node tools/ingest.mjs --source reso --base "$BASE" --status any --box "$BOX" --out box.geojson
+          node test/reso_reference_check.mjs box.geojson --min 1
+          node -e 'const g=JSON.parse(require("fs").readFileSync("box.geojson","utf8"));const [w,s,e,n]=process.argv[1].split(",").map(Number);for(const f of g.features){const [x,y]=f.geometry.coordinates;if(x<w||x>e||y<s||y>n){console.error("outside the box",f.id);process.exit(1)}}console.log("box ok")' -- "$BOX"
+      - name: Server log on failure
+        if: failure()
+        working-directory: ${{ runner.temp }}/reso-tools/reso-reference-server
+        run: docker compose --profile sqlite logs --tail 200 server-sqlite
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: reso-${{ matrix.enum }}
+          path: "*.geojson"
+          retention-days: 3
+          if-no-files-found: ignore

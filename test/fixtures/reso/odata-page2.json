@@ -1,0 +1,8 @@
+{
+  "value": [
+    { "ListingKey": "TN-1004", "StandardStatus": "Active", "PropertyType": "Farm", "Latitude": 35.88, "Longitude": -83.45, "LotSizeArea": 40, "LotSizeUnits": "Acres",
+      "StreetNumber": "455", "StreetName": "Old Valley", "StreetSuffix": "Rd" },
+    { "ListingKey": "TN-1001", "StandardStatus": "Active", "PropertyType": "Land", "Latitude": 35.861, "Longitude": -83.552 },
+    { "ListingKey": "AL-2001", "StandardStatus": "Active", "PropertyType": "Land", "Latitude": 34.45, "Longitude": -85.72 }
+  ]
+}
