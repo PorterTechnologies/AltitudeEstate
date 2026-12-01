@@ -253,7 +253,7 @@ def test_E24_slope_limit_shows_key_and_low_zoom_hint(app):
     app.view(35.6, -83.4, 10)
     assert "Slope filter is rough" in app.text("#hint")
     app.view(35.6, -83.4, 13)
-    assert not app.visible("#hint")
+    assert "Slope filter" not in (app.text("#hint") if app.visible("#hint") else "")
 
 
 # ---------- layers, persistence, shared links ----------

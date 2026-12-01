@@ -5,11 +5,16 @@ terrarium elevation tiles.
 
 GET /t/{z}/{x}/{y}.png -> terrarium PNG computed from an analytic terrain function, so the
 app's decoding, slope and readout math can be checked against known values offline.
+GET /parcels/{name}/query?geometry=w,s,e,n&... -> an ArcGIS-style GeoJSON answer holding a grid of
+square test lots (PARCEL_STEP degrees a side) that touch the box, capped at resultRecordCount.
 """
 import io
+import json
+import math
 import re
 import sys
 import threading
+import urllib.parse
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
@@ -63,6 +68,28 @@ def tile_png(z, x, y):
     return data
 
 
+PARCEL_STEP = 0.002
+
+
+def parcel_grid(box, limit):
+    """Square lots on a fixed grid, keyed G{i}_{j}, so a lot on a cell edge comes back the same from both cells."""
+    w, s, e, n = box
+    feats = []
+    for j in range(math.floor(s / PARCEL_STEP), math.floor(n / PARCEL_STEP) + 1):
+        for i in range(math.floor(w / PARCEL_STEP), math.floor(e / PARCEL_STEP) + 1):
+            x0, y0 = round(i * PARCEL_STEP, 6), round(j * PARCEL_STEP, 6)
+            x1, y1 = round(x0 + PARCEL_STEP, 6), round(y0 + PARCEL_STEP, 6)
+            pid = f"G{i}_{j}"
+            link = (f"https://assessment.cot.tn.gov/RE_Assessment/ParcelDetail.aspx?p={pid}" if (i + j) % 2 == 0
+                    else "https://evil.example/steal")
+            feats.append({"type": "Feature", "id": len(feats) + 1,
+                          "properties": {"PARCELID": pid, "OWNER": f"TEST OWNER {abs(i) % 97}", "ADDRESS": f"TEST RD {abs(j) % 900 + 1}",
+                                         "DEEDAC": 2.5, "COUNTY_NAME": "Testing", "LINK": link},
+                          "geometry": {"type": "Polygon", "coordinates": [[[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]]]}})
+    more = len(feats) > limit
+    return {"type": "FeatureCollection", "features": feats[:limit], "properties": {"exceededTransferLimit": True} if more else {}}
+
+
 class Handler(SimpleHTTPRequestHandler):
     def log_message(self, *args):
         pass
@@ -78,6 +105,18 @@ class Handler(SimpleHTTPRequestHandler):
         # Serve the page under the same subpath as the live site, too.
         if self.path.startswith(SUBPATH):
             self.path = "/" + self.path[len(SUBPATH):]
+        pm = re.match(r"^/parcels/\w+/query\?(.*)$", self.path)
+        if pm:
+            q = urllib.parse.parse_qs(pm.group(1))
+            box = [float(v) for v in q["geometry"][0].split(",")]
+            body = json.dumps(parcel_grid(box, int(q.get("resultRecordCount", ["1000"])[0]))).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/geo+json")
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         m = re.match(r"^/t/(\d+)/(\d+)/(\d+)\.png$", self.path)
         if not m:
             return super().do_GET()
