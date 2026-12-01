@@ -1,0 +1,35 @@
+name: RentCast coverage check
+
+# A one-off check of how many for-sale listings RentCast's API has in a few Tennessee and Alabama
+# counties. It uses the RENTCAST_API_KEY repository secret (never printed) and makes at most 12 calls.
+# With no secret it skips. It runs only on this branch and never touches the site.
+on:
+  push:
+    branches: [rentcast-coverage]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  coverage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - name: Count listings
+        env:
+          RENTCAST_API_KEY: ${{ secrets.RENTCAST_API_KEY }}
+        run: python tools/rentcast_coverage.py
+      - name: Save results
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v6
+        with:
+          name: rentcast-coverage
+          path: rentcast-coverage.json
+          retention-days: 14
+          if-no-files-found: ignore
