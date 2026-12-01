@@ -26,7 +26,7 @@
   const BASES = ['relief', 'topo', 'sat'];
   const DIRS = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
   const DEF = Object.freeze({ mode: 'range', lo: 1800, hi: 3000, color: 'magenta', zoneW: 500, zonesOff: [], slope: 0,
-    strength: 55, base: 'relief', labels: true, hl: true, view: null });
+    strength: 55, base: 'relief', labels: true, hl: true, parcels: true, pOnly: false, view: null });
 
   const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
   const fmt = (n) => Math.round(n).toLocaleString('en-US');
@@ -58,6 +58,8 @@
     s.strength = num(s.strength, 20, 90, DEF.strength);
     s.hl = s.hl !== false;
     s.labels = s.labels !== false;
+    s.parcels = s.parcels !== false;
+    s.pOnly = s.pOnly === true;
     const v = s.view;
     s.view = v && typeof v === 'object' && Array.isArray(v.c) && validLatLng(+v.c[0], +v.c[1])
       ? { c: [+v.c[0], +v.c[1]], z: num(v.z, 4, 17, 7) } : null;
@@ -453,6 +455,226 @@
     return 'https://www.realtor.com/realestateandhomes-search/' + encodeURIComponent(loc).replace(/%5F/gi, '_');
   }
 
+  /* ---------- property lines: public parcel maps, scored against the elevation band ---------- */
+  // Public, keyless county and state parcel services (ArcGIS REST). bbox is [west, south, east, north].
+  // Tennessee's statewide layer skips nine counties that keep their own assessment systems; the
+  // Comptroller publishes those separately, so they are listed one by one. Fields are null where the
+  // county's layer has no fixed schema, and parcelFields() then guesses from the attribute names.
+  const PARCEL_MIN_ZOOM = 14;
+  const CELL_Z = 14;            // parcels are fetched and cached per web-map tile at this zoom
+  const TN_BOX = [-90.32, 34.98, -81.64, 36.68];
+  const TN_FIELDS = { owner: 'OWNER', owner2: 'OWNER2', addr: 'ADDRESS', acres: 'DEEDAC', pid: 'PARCELID', county: 'COUNTY_NAME', link: 'LINK_TPAD' };
+  const TN_OTHER = 'https://geoviewer.cot.tn.gov/arcgis/rest/services/GeoViewer/NonImpact_Parcels/MapServer/';
+  const PARCEL_SOURCES = [
+    { id: 'tn', state: 'TN', url: 'https://services1.arcgis.com/YuVBSS7Y1of2Qud1/arcgis/rest/services/Tennessee_Property_Boundaries_Public_Use/FeatureServer/0',
+      bbox: TN_BOX, max: 2000, fields: TN_FIELDS, linkHost: 'assessment.cot.tn.gov', credit: 'Tennessee Comptroller of the Treasury' }
+  ].concat([
+    [1, 'Davidson', [-87.055, 35.968, -86.512, 36.406]],
+    [2, 'Hamilton', [-85.476, 34.983, -84.942, 35.459]],
+    [3, 'Knox', [-84.269, 35.796, -83.651, 36.187]],
+    [4, 'Montgomery', [-87.641, 36.313, -87.113, 36.642]],
+    [5, 'Rutherford', [-86.700, 35.618, -86.139, 36.099]],
+    [6, 'Shelby', [-90.305, 34.993, -89.633, 35.409]],
+    [8, 'Williamson', [-87.215, 35.696, -86.599, 36.054]],
+    [9, 'Chester', [-88.843, 35.247, -88.352, 35.592]],
+    [10, 'Hickman', [-87.744, 35.609, -87.201, 35.994]]
+  ].map(([n, county, bbox]) => ({ id: 'tn-' + county.toLowerCase(), state: 'TN', county, url: TN_OTHER + n, bbox, max: 1000, fields: null,
+    credit: 'Tennessee Comptroller of the Treasury' })), [
+    { id: 'al-limestone', state: 'AL', county: 'Limestone', url: 'https://gis.limestonecounty-al.gov/arcgis/rest/services/Limestone_Parcels/MapServer/0',
+      bbox: [-87.27, 34.55, -86.76, 35.01], max: 2000, credit: 'Limestone County, Alabama',
+      fields: { owner: 'OwnerName', owner2: 'OwnerName2', addr: 'PropertyAddr1', city: 'PropertyCity', acres: 'CALC_ACRE', pid: 'ParcelNo' } }
+  ]);
+  const PARCEL_COVERAGE = 'Tennessee and Limestone County, Alabama';
+  const PARCEL_HOSTS = [...new Set(PARCEL_SOURCES.map((s) => new URL(s.url).origin))];
+
+  const boxHit = (a, b) => a[0] <= b[2] && a[2] >= b[0] && a[1] <= b[3] && a[3] >= b[1];
+  function parcelSourcesFor(box, list) { return (list || PARCEL_SOURCES).filter((s) => boxHit(s.bbox, box)); }
+
+  // Web-map tile cells (x, y at CELL_Z) covering a lon/lat box, and each cell's own box.
+  function lonToTile(lng, z) { return Math.floor((lng + 180) / 360 * Math.pow(2, z)); }
+  function latToTile(lat, z) {
+    const r = lat * Math.PI / 180;
+    return Math.floor((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * Math.pow(2, z));
+  }
+  function cellsFor(box, z) {
+    z = z || CELL_Z;
+    const n = Math.pow(2, z), out = [];
+    const x0 = lonToTile(box[0], z), x1 = lonToTile(box[2], z), y0 = Math.max(0, latToTile(box[3], z)), y1 = Math.min(n - 1, latToTile(box[1], z));
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) out.push({ x, y, z });
+    return out;
+  }
+  function cellBox(c) {
+    const n = Math.pow(2, c.z);
+    return [c.x / n * 360 - 180, tileLat(c.y + 1, c.z), (c.x + 1) / n * 360 - 180, tileLat(c.y, c.z)];
+  }
+
+  function parcelQueryUrl(src, box) {
+    const r = (v) => (+v).toFixed(6);
+    const fields = src.fields ? [...new Set(Object.values(src.fields))].join(',') : '*';
+    return src.url + '/query?' + new URLSearchParams({
+      where: '1=1', geometry: box.map(r).join(','), geometryType: 'esriGeometryEnvelope', inSR: '4326',
+      spatialRel: 'esriSpatialRelIntersects', outFields: fields, returnGeometry: 'true', outSR: '4326',
+      geometryPrecision: '6', resultRecordCount: String(src.max || 1000), f: 'geojson'
+    }).toString();
+  }
+
+  // Field names for a layer with no fixed schema: the first attribute whose name fits each role.
+  const GUESS = {
+    owner: /^(owner|owner_?name|owner1|own_?name|ownername1)$/i,
+    owner2: /^(owner2|owner_?name2|ownername2)$/i,
+    addr: /^(prop(erty)?_?addr(ess)?1?|propaddr|situs(_?addr(ess)?)?|address|loc_?addr(ess)?|location)$/i,
+    acres: /^(deed_?ac(res)?|calc_?acres?|calcacres|acres|acreage|gis_?acres|ac)$/i,
+    pid: /^(parcel_?id|parcelno|parcel_?num(ber)?|pin|stanpar|apn|gislink)$/i,
+    county: /^(county|county_?name)$/i
+  };
+  function parcelFields(props, fixed) {
+    if (fixed) return fixed;
+    const keys = Object.keys(props || {}), out = {};
+    for (const [role, re] of Object.entries(GUESS)) { const k = keys.find((n) => re.test(n)); if (k) out[role] = k; }
+    return out;
+  }
+  function cleanText(v, max) {
+    if (v === null || v === undefined) return '';
+    const s = String(v).replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim();
+    return s.length > (max || 80) ? s.slice(0, (max || 80) - 1) + '…' : s;
+  }
+  // Tennessee writes street addresses number-last ("DUNCAN LN 419"); put the number first.
+  function tidyAddress(s) {
+    s = cleanText(s);
+    const m = /^(.*[A-Z].*?)\s+(\d+[A-Z]?)$/i.exec(s);
+    return m && !/^\d/.test(s) ? m[2] + ' ' + m[1] : s;
+  }
+  // Only an https link to the source's own assessor site is kept.
+  function safeLink(u, host) {
+    if (!host || typeof u !== 'string') return '';
+    try {
+      const url = new URL(u.trim());
+      return url.protocol === 'https:' && url.hostname === host && !url.username && !url.password ? url.href : '';
+    } catch (e) { return ''; }
+  }
+
+  function ringArea(r) {
+    let a = 0;
+    for (let i = 0, j = r.length - 1; i < r.length; j = i++) a += (r[j][0] - r[i][0]) * (r[j][1] + r[i][1]);
+    return Math.abs(a / 2);
+  }
+  // Acres of polygons (each [outer, ...holes]) in lon/lat, by a local equirectangular projection.
+  function polysAcres(polys, lat) {
+    const k = Math.pow(6371008.8 * Math.PI / 180, 2) * Math.cos(lat * Math.PI / 180);
+    let deg2 = 0;
+    for (const p of polys) { deg2 += ringArea(p[0]); for (let i = 1; i < p.length; i++) deg2 -= ringArea(p[i]); }
+    return Math.max(0, deg2) * k / 4046.8564224;
+  }
+  // Even-odd test over every ring of every polygon (holes included).
+  function inParcel(lng, lat, p) {
+    if (lng < p.bbox[0] || lng > p.bbox[2] || lat < p.bbox[1] || lat > p.bbox[3]) return false;
+    let inside = false;
+    for (const poly of p.polys) for (const r of poly) {
+      for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
+        const xi = r[i][0], yi = r[i][1], xj = r[j][0], yj = r[j][1];
+        if ((yi > lat) !== (yj > lat) && lng < (xj - xi) * (lat - yi) / (yj - yi) + xi) inside = !inside;
+      }
+    }
+    return inside;
+  }
+
+  function normParcel(f, src) {
+    const g = f && f.geometry;
+    if (!g || (g.type !== 'Polygon' && g.type !== 'MultiPolygon')) return null;
+    const polys = (g.type === 'Polygon' ? [g.coordinates] : g.coordinates)
+      .map((p) => (Array.isArray(p) ? p : []).filter((r) => Array.isArray(r) && r.length >= 4 && r.every((pt) => Array.isArray(pt) && validLatLng(+pt[1], +pt[0])))
+        .map((r) => r.map((pt) => [+pt[0], +pt[1]])))
+      .filter((p) => p.length);
+    if (!polys.length) return null;
+    const bbox = [Infinity, Infinity, -Infinity, -Infinity];
+    for (const p of polys) for (const [x, y] of p[0]) {
+      if (x < bbox[0]) bbox[0] = x;
+      if (y < bbox[1]) bbox[1] = y;
+      if (x > bbox[2]) bbox[2] = x;
+      if (y > bbox[3]) bbox[3] = y;
+    }
+    const a = f.properties || {}, F = parcelFields(a, src.fields), get = (role, max) => (F[role] ? cleanText(a[F[role]], max) : '');
+    const owners = [get('owner'), get('owner2')].filter(Boolean);
+    let acres = F.acres ? parseFloat(a[F.acres]) : NaN;
+    const calc = polysAcres(polys, (bbox[1] + bbox[3]) / 2);
+    if (!(acres > 0 && acres < 1e6)) acres = calc;
+    const pid = get('pid', 40);
+    const city = get('city', 40);
+    let addr = tidyAddress(get('addr'));
+    if (addr && city) addr += ', ' + city;
+    return {
+      key: src.id + ':' + (pid || (f.id !== undefined ? f.id : a.OBJECTID !== undefined ? a.OBJECTID : bbox.map((v) => v.toFixed(6)).join(','))),
+      src: src.id, state: src.state || '', owner: owners.join(' & '), addr, acres, pid,
+      county: get('county', 30) || src.county || '', link: F.link ? safeLink(a[F.link], src.linkHost) : '',
+      polys, bbox
+    };
+  }
+
+  // A layer's GeoJSON answer -> parcels, plus whether the layer held back more than it sent.
+  function parseParcels(j, src) {
+    if (!j || typeof j !== 'object') throw new Error('not JSON');
+    if (j.error) throw new Error('parcel service: ' + cleanText(j.error.message || j.error.code || 'error'));
+    const more = !!(j.exceededTransferLimit || (j.properties && j.properties.exceededTransferLimit));
+    const list = (Array.isArray(j.features) ? j.features : []).map((f) => normParcel(f, src)).filter(Boolean);
+    return { list, more };
+  }
+
+  // Up to n points spread over the parcel, for reading the elevation it covers.
+  function parcelSamples(p, n) {
+    n = n || 120;
+    const [w, s, e, nn] = p.bbox, cos = Math.cos((s + nn) / 2 * Math.PI / 180);
+    const wm = Math.max(1e-9, (e - w) * cos), hm = Math.max(1e-9, nn - s);
+    const step = Math.sqrt(wm * hm / n), cols = Math.max(1, Math.round(wm / step)), rows = Math.max(1, Math.round(hm / step));
+    const out = [];
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+      const x = w + (c + 0.5) / cols * (e - w), y = s + (r + 0.5) / rows * (nn - s);
+      if (inParcel(x, y, p)) out.push([x, y]);
+    }
+    if (!out.length) {   // a sliver thinner than the grid: fall back to its vertices
+      const ring = p.polys[0][0];
+      for (let i = 0; i < ring.length - 1 && out.length < 8; i += Math.max(1, Math.floor(ring.length / 8))) out.push(ring[i]);
+    }
+    return out;
+  }
+
+  // How much of a parcel's sampled ground the current highlight lights up. elev in feet, slope in %.
+  function parcelBand(elev, slope, S) {
+    const n = elev ? elev.length : 0;
+    if (!n) return null;
+    let lo = Infinity, hi = -Infinity, hit = 0, good = 0;
+    const off = new Set(S.zonesOff);
+    for (let i = 0; i < n; i++) {
+      const e = elev[i];
+      if (!(e > -2000)) continue;
+      good++;
+      if (e < lo) lo = e;
+      if (e > hi) hi = e;
+      const k = classify(e, slope[i], S);
+      if (S.mode === 'range' ? k === 1 : (k > 0 && k % 2 === 1 && !off.has((k - 1) / 2))) hit++;
+    }
+    if (!good) return null;
+    return { share: S.hl ? hit / good : null, lo, hi, n: good };
+  }
+  function parcelTier(b) {
+    if (!b || b.share === null) return 'plain';
+    return b.share >= 0.5 ? 'in' : b.share > 0 ? 'part' : 'out';
+  }
+  function parcelFacts(p, b, S) {
+    const out = [];
+    if (p.acres > 0) out.push((p.acres >= 10 ? Math.round(p.acres) : p.acres >= 1 ? p.acres.toFixed(1) : p.acres.toFixed(2)) + ' acres');
+    if (b) {
+      out.push(Math.round(b.hi - b.lo) < 20 ? 'About ' + fmt(b.lo) + ' ft' : fmt(b.lo) + '–' + fmt(b.hi) + ' ft');
+      if (b.share !== null) out.push(Math.round(b.share * 100) + '% ' + (S.mode === 'range' ? 'in your range' : 'in the zones you picked'));
+    }
+    if (p.county) out.push(p.county + (/county$/i.test(p.county) ? '' : ' County') + (p.state ? ', ' + p.state : ''));
+    return out;
+  }
+  // Zillow, framed on one parcel: any listing on that lot shows up there.
+  function parcelZillowUrl(p, f) {
+    const [w, s, e, n] = p.bbox, dx = Math.max(0.0015, (e - w) * 0.15), dy = Math.max(0.0012, (n - s) * 0.15);
+    return zillowUrl({ west: w - dx, east: e + dx, south: s - dy, north: n + dy }, 17, f);
+  }
+
   return {
     FT, ZMAX, LO_MAX, HI_MAX, GAP, STORE, SW, RAMP, PRESETS, SLOPES, ZW, BASES, DIRS, DEF,
     fmt, hex, num, sanitize, sliderLo, sliderHi, typedLo, typedHi, matchRange,
@@ -460,6 +682,9 @@
     decodeTerrarium, encodeTerrarium, tileLat, pixelRes, derive, gradAt, readPoint, aspectName,
     validLatLng, parseLL, parseFt, parseHash, formatHash, shareUrl, gmapsUrl,
     infoFacts, rangeLabel, summary, nominatimUrl, parseNominatim,
-    PROP_KEY, PTYPES, PRICES, ROOMS, ACRES, PDEF, sanitizeProp, propLabel, money, zillowUrl, reverseUrl, parseReverse, realtorUrl
+    PROP_KEY, PTYPES, PRICES, ROOMS, ACRES, PDEF, sanitizeProp, propLabel, money, zillowUrl, reverseUrl, parseReverse, realtorUrl,
+    PARCEL_MIN_ZOOM, CELL_Z, PARCEL_SOURCES, PARCEL_COVERAGE, PARCEL_HOSTS, parcelSourcesFor, cellsFor, cellBox, parcelQueryUrl,
+    parcelFields, cleanText, tidyAddress, safeLink, polysAcres, inParcel, normParcel, parseParcels, parcelSamples, parcelBand,
+    parcelTier, parcelFacts, parcelZillowUrl
   };
 });

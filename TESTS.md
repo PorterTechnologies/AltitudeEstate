@@ -1,13 +1,13 @@
 # Test cases
 
-200 automated tests: 116 unit tests of the app's logic, listing feeds and build (Node's built-in runner, no dependencies) and 84 browser test cases of the built page (Playwright + pytest): 55 in headless Chromium at phone and desktop size, and 29 phone cases on an Android profile (Chromium) and iPhone profiles (WebKit, Safari's engine). CI runs all of them on every pull request and before every publish; a failing test stops the deploy.
+242 automated tests: 140 unit tests of the app's logic, listing feeds and build (Node's built-in runner, no dependencies) and 102 browser test cases of the built page (Playwright + pytest): 71 in headless Chromium at phone and desktop size, and 31 phone cases on an Android profile (Chromium) and iPhone profiles (WebKit, Safari's engine). CI runs all of them on every pull request and before every publish; a failing test stops the deploy.
 
-The browser tests run against a local server that makes synthetic elevation tiles from a known formula, so readouts are checked against true values, offline. Place search and geolocation are mocked; every other outside request is blocked.
+The browser tests run against a local server that makes synthetic elevation tiles from a known formula, and a grid of square test lots from a fake parcel service, so readouts and lot scores are checked against true values, offline. Place search and geolocation are mocked; every other outside request is blocked.
 
 ```sh
-npm ci && npm run test:unit                      # 116 unit tests
+npm ci && npm run test:unit                      # 140 unit tests
 pip install -r requirements-dev.txt && python3 -m playwright install chromium webkit
-npm run test:e2e                                  # builds, then 84 browser test cases
+npm run test:e2e                                  # builds, then 102 browser test cases
 ```
 
 ## Unit tests (`test/unit`)
@@ -119,6 +119,35 @@ npm run test:e2e                                  # builds, then 84 browser test
 | U76 | Realtor.com link uses the ZIP, else City_ST, and is safe to put in a URL path |
 | U77 | Reverse lookup URL asks OpenStreetMap for an address at the map centre |
 
+### Property lines (`parcels.test.js`)
+
+| ID | Checks |
+|---|---|
+| U78 | Parcel settings default on, with the in-range-only filter off, and survive bad stored values |
+| U79 | Every source is https ArcGIS REST with a sane box inside Tennessee or Alabama |
+| U80 | Hosts list each source origin once |
+| U81 | build.py allows every parcel host in connect-src |
+| U82 | Sources are picked by the view box: Knoxville gets the statewide and Knox layers, Iowa gets none |
+| U83 | Cells cover the box at zoom 14 |
+| U84 | Query URL asks for GeoJSON in WGS84 for the box, with only the needed fields |
+| U85 | Field names are guessed for county layers with their own schema |
+| U86 | Text is cleaned of control characters, squeezed and cut to length |
+| U87 | Tennessee number-last addresses are put number-first |
+| U88 | Assessor links are kept only as https on the source host, with no credentials |
+| U89 | Acres are computed from the outline, minus holes |
+| U90 | Point-in-lot handles holes and multipolygons |
+| U91 | A Tennessee feature becomes a tidy lot record |
+| U92 | Bad acreage falls back to the computed area; Limestone adds the city to the address |
+| U93 | Features without usable polygons are dropped |
+| U94 | Answers are parsed, the transfer-limit flag is read in both places, and errors throw |
+| U95 | Sample points fall inside the lot, up to the cap, and slivers still get points |
+| U96 | Band share counts samples inside the range and skips no-data points |
+| U97 | The slope limit takes steep ground out of the share |
+| U98 | Zones mode counts only the zones still switched on |
+| U99 | Tiers: half or more is in, some is part, none is out, highlight off is plain |
+| U100 | Lot facts read as acres, a height span, the share and the county |
+| U101 | The per-lot Zillow link frames that lot closely and keeps the filters |
+
 ### Listing feeds in RESO format (`reso.test.js`)
 
 Fixtures are in `test/fixtures/reso`: OData pages (with a same-origin next link, a cross-origin one and an error), enum-type records, two `$metadata` documents and a RentCast page. No test touches the network.
@@ -194,7 +223,7 @@ The RESO reference server workflow (`reso-reference.yml`) also runs `tools/inges
 | E21 | The overlay paints the range colour everywhere for 0–29,050 ft and nowhere for 20,000+ ft |
 | E22 | Zones: a chip switches one off, All off and All on work, and the summary counts them |
 | E23 | Changing zone size rebuilds the list (250 ft gives 29 zones, ending 7,000+) |
-| E24 | A slope limit shows the too-steep key and the low-zoom hint, which clears when zoomed in |
+| E24 | A slope limit shows the too-steep key and the low-zoom hint; the slope hint clears when zoomed in |
 | E25 | Layers: switch to USGS topo; a tap outside closes the menu without opening a spot |
 | E26 | Slope, colour and range survive a reload |
 | E27 | Corrupt saved settings (not JSON, bad values, an array) fall back to defaults with no errors (3 cases) |
@@ -242,3 +271,27 @@ Each runs on a Pixel 7 profile in Chromium and an iPhone 14 profile in WebKit (2
 | M13 | Outside the US the Realtor.com button stays off and explains why |
 | M14 | Property filters are remembered after a reload |
 | M15 | Loads and opens the property filters with no errors or policy violations |
+
+## Property-line tests (`test/e2e/test_parcels.py`)
+
+Run against a fake parcel service on the test server: a grid of 0.002-degree square lots over the synthetic terrain.
+
+| ID | Checks |
+|---|---|
+| P01 | Lines load at lot zoom with no errors or policy violations |
+| P02 | Lots mostly in the band read "in" and lots below it read "out", checked against true ground heights |
+| P03 | Tiers are styled: highlight colour for in, dashed for part, faint for out |
+| P04 | Moving the range rescores every lot |
+| P05 | Highlight off draws plain outlines and disables the in-range-only filter |
+| P06 | "Only lots mostly in range" hides every other lot |
+| P07 | Tapping a lot opens its card: address number-first, owner, acres, share in range, county, a Zillow link framed on the lot |
+| P08 | The tax-record link shows only for the assessor's own https site |
+| P09 | Closing the card clears the selected lot |
+| P10 | The for-sale panel counts the lots mostly in range |
+| P11 | Zoomed out shows a hint and draws no lines |
+| P12 | Outside coverage says where lines exist and sends no parcel requests |
+| P13 | Turning lines off hides them and is remembered after a reload |
+| P14 | Cells over the service's per-answer cap are split until every lot arrives |
+| P15 | A dead parcel service says so without breaking the map |
+| P16 | The light theme redraws outlines in a dark line colour |
+| P17 | On a phone (Pixel 7 and iPhone 14), a tapped lot's card fits the screen with a full-size Zillow button |

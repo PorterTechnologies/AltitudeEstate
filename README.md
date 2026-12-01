@@ -15,11 +15,12 @@ Built for families scouting rural property, where elevation shapes the climate a
 - **Get around:** search places or paste coordinates in any common form (`35.6, -83.3`, `35.6N 83.3W`, `35°36'N 83°18'W`), show your location, and switch between relief, USGS topo and satellite base maps. A sun/moon button switches the Porter Tech light and dark theme.
 - **Type it your way:** elevation boxes take `1,800`, `2.5k` or `900m`.
 - **For sale on this map:** pick houses or land, price, beds, baths and lot size, then open Zillow (searching exactly the area on your map, with every filter) or Realtor.com (the ZIP or town at the map centre) in a new tab. Altitude Estate has no listings of its own.
+- **Property lines in your band:** from lot zoom (14) up, lots in Tennessee (all 95 counties) and Limestone County, Alabama are outlined from the public parcel maps. A lot at least half inside your range is filled in the highlight colour, a lot partly inside is dashed, and the rest fade; "Only lots mostly in range" hides the rest. Tap a lot for its address, owner on record, acres, the height span it covers and how much of it is in your range, with a Zillow search framed on that lot and, in Tennessee, a link to its state tax record.
 - **Phone-friendly:** the bottom sheet opens with a tap on Adjust or a swipe, and the range slider moves by drag or by tapping the track.
 
 ## Privacy
 
-No accounts, analytics, cookies or ads. Settings stay in your browser's local storage. Your browser loads map tiles straight from the providers below, and place searches go to OpenStreetMap Nominatim, as does the map centre (to find its ZIP for Realtor.com) while the for-sale filters are on screen. The Zillow and Realtor.com buttons only open those sites in a new tab when you tap them.
+No accounts, analytics, cookies or ads. Settings stay in your browser's local storage. Your browser loads map tiles straight from the providers below, and place searches go to OpenStreetMap Nominatim, as does the map centre (to find its ZIP for Realtor.com) while the for-sale filters are on screen. With property lines on, the map area is sent to the public parcel services below to fetch the lots in view. The Zillow and Realtor.com buttons only open those sites in a new tab when you tap them.
 
 ## Data sources
 
@@ -28,8 +29,10 @@ No accounts, analytics, cookies or ads. Settings stay in your browser's local st
 | Elevation | [Terrain Tiles on AWS](https://registry.opendata.aws/terrain-tiles/): USGS 3DEP in the US, SRTM and others elsewhere ([attribution](https://github.com/tilezen/joerd/blob/master/docs/attribution.md)) |
 | Base maps | [USGS The National Map](https://www.usgs.gov/programs/national-geospatial-program/national-map); © OpenStreetMap contributors, © CARTO |
 | Place search | [OpenStreetMap Nominatim](https://nominatim.org/) |
+| Property lines, Tennessee | [Tennessee Comptroller of the Treasury](https://comptroller.tn.gov/office-functions/pa/gisredistricting/redistricting-and-land-use-maps/parcel-data.html) public parcel maps: the statewide public-use layer plus the Comptroller's layers for the nine counties it leaves out. The state marks this data "not intended for commercial use". |
+| Property lines, Alabama | Limestone County, Alabama GIS parcel map |
 
-Elevation and slope are estimates from public terrain data, not a survey.
+Elevation and slope are estimates from public terrain data, not a survey. Property lines are tax maps for reference, not legal boundaries.
 
 ## How it works
 
@@ -55,7 +58,7 @@ npm ci                 # Leaflet 1.9.4
 python3 build.py       # writes dist/index.html
 ```
 
-There are 200 tests, listed in [TESTS.md](TESTS.md): 116 unit tests of the logic, listing feeds and build, and 84 browser test cases of the built page against synthetic terrain with known values, in headless Chromium at phone and desktop size plus Android (Chromium) and iPhone (WebKit) phone profiles.
+There are 242 tests, listed in [TESTS.md](TESTS.md): 140 unit tests of the logic, listing feeds and build, and 102 browser test cases of the built page against synthetic terrain and a synthetic parcel grid with known values, in headless Chromium at phone and desktop size plus Android (Chromium) and iPhone (WebKit) phone profiles.
 
 ```sh
 npm run test:unit                                   # Node only
@@ -72,7 +75,7 @@ The relief base map and its place names come from CARTO (its dark or light style
 
 ## Roadmap
 
-- Parcel boundaries, starting with North Carolina's free statewide layer.
+- More Alabama counties as their own parcel services are confirmed public. Statewide Alabama coverage, and listing data, need a paid licence or a broker's MLS feed.
 
 ## License
 
