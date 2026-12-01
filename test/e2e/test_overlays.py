@@ -210,7 +210,10 @@ def test_O11_every_feature_at_once_loads_from_each_service_with_credits(open_app
     for oid in IDS:
         toggle(a, oid)
     for oid in IDS:
-        assert wait_hits(a, oid), oid
+        if oid != "public":                  # public land stops at zoom 11 (O13), so it is checked further out
+            assert wait_hits(a, oid), oid
+    a.view(*KNOX, 11, idle=False)
+    assert wait_hits(a, "public")
     credits = a.text(".leaflet-control-attribution")
     for c in ["U.S. Census Bureau TIGERweb", "USGS National Hydrography Dataset", "USGS Quaternary Fault and Fold Database",
               "USDA Forest Service", "USGS PAD-US 3.0", "FEMA National Flood Hazard Layer"]:
@@ -232,3 +235,22 @@ def test_O12_on_a_phone_the_whole_menu_fits_or_scrolls(open_app, device):
     a.press("#ov-flood")
     a.page.wait_for_timeout(200)
     assert a.S("ov") == ["flood"]
+
+
+def test_O13_public_land_hides_close_in_and_flood_tiles_draw_at_street_scale(open_app):
+    a = open_app(phone=False)
+    a.view(*KNOX, 12)
+    toggle(a, "public")
+    toggle(a, "flood")
+    a.page.keyboard.press("Escape")
+    a.page.wait_for_selector("#layersPop", state="hidden")
+    a.page.wait_for_timeout(300)
+    assert a.text("#hint") == "Zoom in to see property lines and flood zones. Zoom out to see parks and public land."
+    assert tiles(a, "public") == []
+    a.view(*KNOX, 14)
+    got = wait_hits(a, "flood")
+    assert got and all(q(u)["size"] == "512,512" and q(u)["dpi"] == "96" for u in got)
+    assert a.text("#hint") == "Zoom out to see parks and public land." and tiles(a, "public") == []
+    a.view(*KNOX, 11)
+    assert wait_hits(a, "public") and a.text("#hint") == "Zoom in to see flood zones."
+    assert a.errors == [] and a.csp() == []
