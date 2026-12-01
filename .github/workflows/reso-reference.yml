@@ -27,19 +27,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          # SQLite is the light backend, but its seed step fails in enum-type mode (the server answers 500
-          # to POST /admin/seed), so enum-type runs on the PostgreSQL backend.
-          - enum: string
-            server: server-sqlite
-            up: --profile sqlite
-            seed: --profile sqlite --profile seed-sqlite
-            seeder: seed-sqlite
-          - enum: enum-type
-            server: server
-            up: ""
-            seed: --profile seed
-            seeder: seed
+        enum: [string, enum-type]
     env:
       ENUM_MODE: ${{ matrix.enum }}
       RESO_TOKEN: reference-server-test
@@ -51,21 +39,33 @@ jobs:
           node-version: 26
       - name: Fetch the RESO reference server
         run: git clone --depth 1 https://github.com/RESOStandards/reso-tools.git "$RUNNER_TEMP/reso-tools"
-      - name: Start it (${{ matrix.server }}, ${{ matrix.enum }}) and seed the sample records
+      # The server's own seed step fails in enum-type mode (it writes Lookup rows, and enum-type mode has no
+      # Lookup table), so every job seeds in string mode and then restarts the server in its own mode on
+      # the same database.
+      - name: Start it (SQLite, string mode) and seed the sample records
         working-directory: ${{ runner.temp }}/reso-tools/reso-reference-server
         run: |
-          # The compose file pins ENUM_MODE to string; an override file sets this job's mode.
-          printf 'services:\n  %s:\n    environment:\n      ENUM_MODE: %s\n' "${{ matrix.server }}" "$ENUM_MODE" > docker-compose.override.yml
-          docker compose ${{ matrix.up }} up -d --build ${{ matrix.server }}
+          docker compose --profile sqlite up -d --build server-sqlite
           for i in $(seq 1 90); do curl -fsS "$BASE/health" >/dev/null 2>&1 && break; sleep 2; done
           curl -fsS "$BASE/health"; echo
-          docker compose ${{ matrix.up }} logs ${{ matrix.server }} | grep 'Enum mode' | grep -q "$ENUM_MODE"
-          docker compose ${{ matrix.seed }} up --exit-code-from ${{ matrix.seeder }} ${{ matrix.seeder }}
+          docker compose --profile sqlite --profile seed-sqlite up --exit-code-from seed-sqlite seed-sqlite
       - name: Check the seed loaded listings
         run: |
           N=$(curl -fsS -H "Authorization: Bearer $RESO_TOKEN" "$BASE/Property?\$top=1&\$count=true" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s)["@odata.count"]||0))')
           echo "Property records: $N"
           if [ "$N" -lt 10 ]; then echo "::error::The reference server seeded only $N Property records"; exit 1; fi
+      - name: Restart the server in ${{ matrix.enum }} mode
+        working-directory: ${{ runner.temp }}/reso-tools/reso-reference-server
+        run: |
+          # The compose file pins ENUM_MODE to string; an override file sets this job's mode.
+          printf 'services:\n  server-sqlite:\n    environment:\n      ENUM_MODE: %s\n' "$ENUM_MODE" > docker-compose.override.yml
+          docker compose --profile sqlite up -d --force-recreate server-sqlite
+          for i in $(seq 1 90); do
+            docker compose --profile sqlite logs server-sqlite | grep -q "Enum mode: $ENUM_MODE" && curl -fsS "$BASE/health" >/dev/null 2>&1 && break
+            sleep 2
+          done
+          docker compose --profile sqlite logs server-sqlite | grep "Enum mode" | tail -1 | grep -q "$ENUM_MODE"
+          curl -fsS "$BASE/health"; echo
       - name: What the server says about itself
         run: |
           curl -fsS -H "Authorization: Bearer $RESO_TOKEN" "$BASE/\$metadata" | grep -o '<EnumType Name="StandardStatus"\|<EntityType Name="Property"' | sort | uniq -c || true
@@ -90,7 +90,7 @@ jobs:
       - name: Server log on failure
         if: failure()
         working-directory: ${{ runner.temp }}/reso-tools/reso-reference-server
-        run: docker compose ${{ matrix.up }} logs --tail 200
+        run: docker compose --profile sqlite logs --tail 200 server-sqlite
       - uses: actions/upload-artifact@v6
         if: always()
         with:
