@@ -176,19 +176,18 @@ def test_P07_tapping_a_lot_opens_its_card_with_facts_and_links(desk):
 
 def test_P08_tax_record_link_only_for_the_assessor_site(desk):
     go(desk)
-    seen = set()
-    for lot in lots(desk)["list"][:60]:
-        if len(seen) == 2:
-            break
+    # One lot of each kind (assessor link or not), both clear of the side panels.
+    picks = {}
+    for lot in lots(desk)["list"]:
         w, s, e, n = lot["bbox"]
         x, y = screen(desk, (s + n) / 2, (w + e) / 2)
-        if not (460 < x < 1180 and 120 < y < 700):
-            continue
+        if 520 < x < 1120 and 160 < y < 660:
+            i, j = (int(v) for v in lot["key"].split(":G")[1].split("_"))
+            picks.setdefault((i + j) % 2 == 0, lot)
+    assert set(picks) == {True, False}
+    seen = set()
+    for good, lot in picks.items():
         tap_lot(desk, lot)
-        i, j = (int(v) for v in lot["key"].split(":G")[1].split("_"))
-        good = (i + j) % 2 == 0
-        if good in seen:
-            continue
         seen.add(good)
         if good:
             assert desk.visible("#iLotRecord")
