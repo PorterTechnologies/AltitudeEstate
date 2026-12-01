@@ -70,14 +70,18 @@ jobs:
         run: |
           curl -fsS -H "Authorization: Bearer $RESO_TOKEN" "$BASE/\$metadata" | grep -o '<EnumType Name="StandardStatus"\|<EntityType Name="Property"' | sort | uniq -c || true
           curl -fsS -H "Authorization: Bearer $RESO_TOKEN" "$BASE/Property?\$top=1&\$count=true" | head -c 1500; echo
-      - name: Ingest everything, in small pages
-        run: node tools/ingest.mjs --source reso --base "$BASE" --status any --top 7 --out all.geojson
+      - name: Ingest everything, in small pages, reading the enum mode from $metadata
+        run: |
+          node tools/ingest.mjs --source reso --base "$BASE" --status any --top 7 --out all.geojson
+          grep -q '"enumStyle": "'"$ENUM_MODE"'"' all.geojson
       - name: Check every listing
         run: node test/reso_reference_check.mjs all.geojson --min 10
-      - name: Ingest Active only, read the enum mode from $metadata
-        run: |
-          node tools/ingest.mjs --source reso --base "$BASE" --status Active --out active.geojson | tee active.json
-          grep -q '"enumStyle": "'"$ENUM_MODE"'"' active.geojson
+      # The reference server's filter compares a qualified enum literal (ns.StandardStatus'Active') with the
+      # stored text as a whole string, so it never matches. OData 4.01 also lets a client compare an enum
+      # with a plain string literal, which this server does match, so the filter step asks that way.
+      # The qualified form, which certified enum-type servers take, is covered by unit test U113.
+      - name: Ingest Active only
+        run: node tools/ingest.mjs --source reso --base "$BASE" --status Active --enum string --out active.geojson
       - name: Check the status filter held
         run: node test/reso_reference_check.mjs active.geojson --min 1 --status Active
       - name: Ingest one box around the first listing
