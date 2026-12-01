@@ -36,7 +36,8 @@ No accounts, analytics, cookies or ads. Settings stay in your browser's local st
 | National forests | [USDA Forest Service](https://data.fs.usda.gov/geodata/edw/datasets.php) administrative boundaries |
 | Parks and public land | [USGS PAD-US 3.0](https://www.usgs.gov/programs/gap-analysis-project/science/pad-us-data-overview), by manager type |
 | Flood zones | [FEMA National Flood Hazard Layer](https://www.fema.gov/flood-maps/national-flood-hazard-layer) |
-| Property lines, Tennessee | [Tennessee Comptroller of the Treasury](https://comptroller.tn.gov/office-functions/pa/gisredistricting/redistricting-and-land-use-maps/parcel-data.html) public parcel maps: the statewide public-use layer plus the Comptroller's layers for the nine counties it leaves out. The state marks this data "not intended for commercial use". |
+| Property lines, Tennessee | [Tennessee Comptroller of the Treasury](https://comptroller.tn.gov/office-functions/pa/gisredistricting/redistricting-and-land-use-maps/parcel-data.html) public parcel maps: the statewide public-use layer. It leaves out nine counties with their own assessment systems. The state marks this data "not intended for commercial use". |
+| Property lines, Davidson County | [Metro Nashville open data](https://www.nashville.gov/departments/planning/mapping-and-gis) parcels from the Planning Department and Assessor of Property, updated daily. Stacked condo floors are left out so a tower draws as one lot. Hamilton, Knox, Montgomery, Rutherford, Shelby, Williamson, Chester and Hickman have no public keyless layer yet, and the app says so there. |
 | Property lines, Alabama | Limestone County, Alabama GIS parcel map |
 
 Elevation and slope are estimates from public terrain data, not a survey. Property lines are tax maps for reference, not legal boundaries. Flood zones are FEMA's effective maps for reference, not a flood determination.
@@ -65,7 +66,7 @@ npm ci                 # Leaflet 1.9.4
 python3 build.py       # writes dist/index.html
 ```
 
-There are 275 tests, listed in [TESTS.md](TESTS.md): 159 unit tests of the logic, listing feeds and build, and 116 browser test cases of the built page against synthetic terrain and a synthetic parcel grid with known values, in headless Chromium at phone and desktop size plus Android (Chromium) and iPhone (WebKit) phone profiles.
+There are 278 tests, listed in [TESTS.md](TESTS.md): 161 unit tests of the logic, listing feeds and build, and 117 browser test cases of the built page against synthetic terrain and a synthetic parcel grid with known values, in headless Chromium at phone and desktop size plus Android (Chromium) and iPhone (WebKit) phone profiles.
 
 ```sh
 npm run test:unit                                   # Node only

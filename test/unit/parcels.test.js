@@ -21,7 +21,7 @@ test('U78 parcel settings default on, with the in-range-only filter off, and sur
 });
 
 test('U79 every source is https ArcGIS REST with a sane box inside Tennessee or Alabama', () => {
-  assert.ok(C.PARCEL_SOURCES.length >= 11);
+  assert.ok(C.PARCEL_SOURCES.length >= 3);
   const ids = new Set();
   for (const s of C.PARCEL_SOURCES) {
     assert.ok(!ids.has(s.id), 'unique id ' + s.id); ids.add(s.id);
@@ -44,9 +44,9 @@ test('U81 build.py allows every parcel host in connect-src', () => {
   for (const h of C.PARCEL_HOSTS) assert.ok(hosts.includes(h), h);
 });
 
-test('U82 sources are picked by the view box: Knoxville gets the statewide and Knox layers, Iowa gets none', () => {
-  const knox = C.parcelSourcesFor([-83.95, 35.95, -83.90, 35.99]).map((s) => s.id);
-  assert.deepEqual(knox.sort(), ['tn', 'tn-knox']);
+test('U82 sources are picked by the view box: Nashville gets the statewide and Davidson layers, Iowa gets none', () => {
+  const nash = C.parcelSourcesFor([-86.79, 36.15, -86.76, 36.17]).map((s) => s.id);
+  assert.deepEqual(nash.sort(), ['tn', 'tn-davidson']);
   assert.deepEqual(C.parcelSourcesFor([-91.8, 42.8, -91.4, 43.1]), []);
   assert.ok(C.parcelSourcesFor([-87.0, 34.8, -86.9, 34.9]).some((s) => s.id === 'al-limestone'));
   assert.ok(C.PARCEL_COVERAGE.includes('Tennessee'));
@@ -76,8 +76,8 @@ test('U84 query URL asks for GeoJSON in WGS84 for the box, with only the needed 
   assert.equal(p.get('geometry'), '-83.500000,35.600000,-83.490000,35.610000');
   assert.equal(p.get('resultRecordCount'), '2000');
   for (const f of ['OWNER', 'ADDRESS', 'DEEDAC', 'PARCELID']) assert.ok(p.get('outFields').split(',').includes(f), f);
-  const county = C.PARCEL_SOURCES.find((s) => s.id === 'tn-knox');
-  assert.equal(new URL(C.parcelQueryUrl(county, [-83.9, 35.9, -83.8, 36])).searchParams.get('outFields'), '*');
+  assert.equal(p.get('where'), '1=1');
+  assert.equal(new URL(C.parcelQueryUrl({ url: SRC.url, fields: null }, [-83.9, 35.9, -83.8, 36])).searchParams.get('outFields'), '*');
 });
 
 test('U85 field names are guessed for county layers with their own schema', () => {
@@ -221,4 +221,38 @@ test('U101 the per-lot Zillow link frames that lot closely and keeps the filters
   assert.ok(b.west < -83.5 && b.east > -83.498 && b.south < 35.6 && b.north > 35.602);
   assert.ok(b.east - b.west < 0.01 && b.north - b.south < 0.01);
   assert.equal(st.mapZoom, 17);
+});
+
+test('U162 Davidson reads Metro Nashville parcels with fixed fields and leaves stacked condo floors out', () => {
+  const d = C.PARCEL_SOURCES.find((s) => s.id === 'tn-davidson');
+  assert.equal(new URL(d.url).origin, 'https://services2.arcgis.com');
+  assert.ok(!C.PARCEL_SOURCES.some((s) => /geoviewer\.cot\.tn\.gov/.test(s.url)), 'the Comptroller county service is gone');
+  const p = new URL(C.parcelQueryUrl(d, [-86.79, 36.15, -86.78, 36.16])).searchParams;
+  assert.equal(p.get('where'), "FEATURETYPE NOT IN ('Multistory Cond','Multistory Comm')");
+  assert.equal(p.get('resultRecordCount'), '1000');
+  assert.deepEqual(p.get('outFields').split(',').sort(), ['Acres', 'Owner', 'PropAddr', 'PropCity', 'STANPAR']);
+  const lot = C.parseParcels({ type: 'FeatureCollection', properties: { exceededTransferLimit: true }, features: [feat(
+    { Owner: 'DOE, JANE', PropAddr: '515 CHURCH ST', PropCity: 'NASHVILLE', Acres: 0.25, STANPAR: '093061M00700CO' },
+    sq(-86.7802, 36.1627, 0.0005))] }, d);
+  assert.equal(lot.more, true);
+  const q = lot.list[0];
+  assert.equal(q.key, 'tn-davidson:093061M00700CO');
+  assert.equal(q.owner, 'DOE, JANE');
+  assert.equal(q.addr, '515 CHURCH ST, NASHVILLE');
+  assert.equal(q.acres, 0.25);
+  assert.equal(q.county, 'Davidson');
+  assert.equal(q.link, '');
+});
+
+test('U163 the eight uncovered counties are named where the view sits, and covered places are not', () => {
+  assert.equal(C.PARCEL_GAPS.length, 8);
+  assert.ok(Object.isFrozen(C.PARCEL_GAPS) && Object.isFrozen(C.PARCEL_GAPS[0]));
+  assert.equal(C.parcelGapAt(-83.92, 35.96), 'Knox');
+  assert.equal(C.parcelGapAt(-85.31, 35.05), 'Hamilton');
+  assert.equal(C.parcelGapAt(-90.05, 35.15), 'Shelby');
+  assert.equal(C.parcelGapAt(-86.78, 36.16), '', 'Nashville has its own layer');
+  assert.equal(C.parcelGapAt(-86.70, 36.00), '', 'south Davidson overlaps the Williamson box but is covered');
+  assert.equal(C.parcelGapAt(-83.56, 35.87), '', 'Sevierville comes from the statewide layer');
+  assert.equal(C.parcelGapAt(-91.6, 42.95), '');
+  assert.equal(C.parcelGapAt(-83.92, 35.96, [], []), '', 'an empty gap list names nothing');
 });

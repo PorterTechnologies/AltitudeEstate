@@ -7,6 +7,7 @@ GET /t/{z}/{x}/{y}.png -> terrarium PNG computed from an analytic terrain functi
 app's decoding, slope and readout math can be checked against known values offline.
 GET /parcels/{name}/query?geometry=w,s,e,n&... -> an ArcGIS-style GeoJSON answer holding a grid of
 square test lots (PARCEL_STEP degrees a side) that touch the box, capped at resultRecordCount.
+GET /parcels/empty/query?... -> the same answer with no lots.
 """
 import io
 import json
@@ -109,7 +110,10 @@ class Handler(SimpleHTTPRequestHandler):
         if pm:
             q = urllib.parse.parse_qs(pm.group(1))
             box = [float(v) for v in q["geometry"][0].split(",")]
-            body = json.dumps(parcel_grid(box, int(q.get("resultRecordCount", ["1000"])[0]))).encode()
+            # /parcels/empty/ answers with no lots, like the statewide layer over a county it skips.
+            grid = ({"type": "FeatureCollection", "features": []} if self.path.startswith("/parcels/empty/")
+                    else parcel_grid(box, int(q.get("resultRecordCount", ["1000"])[0])))
+            body = json.dumps(grid).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/geo+json")
             self.send_header("Access-Control-Allow-Origin", "*")
