@@ -170,3 +170,28 @@ test('U159 the zoom hint names everything that waits on zoom, in plain words', (
   assert.equal(C.zoomInHint(['County lines', 'property lines', 'FEMA flood zones']),
     'Zoom in to see county lines, property lines and flood zones.');
 });
+
+test('U160 flood tiles ask for twice the pixels at the same dpi, so every zoom-14 tile is inside FEMA\'s drawing scale', () => {
+  const f = byId('flood');
+  const q1 = new URL(C.overlayTileUrl(f, 4242, 6424, 14, 1)).searchParams;
+  const q2 = new URL(C.overlayTileUrl(f, 4242, 6424, 14, 2)).searchParams;
+  assert.equal(q1.get('size'), '512,512'); assert.equal(q1.get('dpi'), '96');
+  assert.equal(q2.get('size'), '1024,1024'); assert.equal(q2.get('dpi'), '192');
+  // map scale = box width in metres / (pixels x metres per pixel at that dpi); FEMA stops drawing past ~1:36,112
+  for (const q of [q1, q2]) {
+    const b = q.get('bbox').split(',').map(Number), px = +q.get('size').split(',')[0];
+    const scale = (b[2] - b[0]) / (px * 0.0254 / +q.get('dpi'));
+    assert.ok(scale < 20000, String(scale));
+  }
+  // other drawn layers are unchanged
+  assert.equal(new URL(C.overlayTileUrl(byId('states'), 0, 0, 4, 1)).searchParams.get('size'), '256,256');
+});
+
+test('U161 public land stops past zoom 11, where its zoom-9 tiles blur, and the hint says to zoom out', () => {
+  assert.equal(byId('public').maxZoom, 11);
+  assert.deepEqual(C.overlaysHidden(['public'], 11), []);
+  assert.deepEqual(C.overlaysHidden(['public', 'flood'], 12).map((o) => o.id), ['public', 'flood']);
+  assert.deepEqual(C.overlaysHidden(['public', 'flood'], 14).map((o) => o.id), ['public']);
+  assert.equal(C.zoomOutHint(['Parks and public land']), 'Zoom out to see parks and public land.');
+  assert.equal(C.zoomOutHint([]), '');
+});

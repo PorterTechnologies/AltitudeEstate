@@ -232,3 +232,22 @@ def test_O12_on_a_phone_the_whole_menu_fits_or_scrolls(open_app, device):
     a.press("#ov-flood")
     a.page.wait_for_timeout(200)
     assert a.S("ov") == ["flood"]
+
+
+def test_O13_public_land_hides_close_in_and_flood_tiles_draw_at_street_scale(open_app):
+    a = open_app(phone=False)
+    a.view(*KNOX, 12)
+    toggle(a, "public")
+    toggle(a, "flood")
+    a.page.keyboard.press("Escape")
+    a.page.wait_for_selector("#layersPop", state="hidden")
+    a.page.wait_for_timeout(300)
+    assert a.text("#hint") == "Zoom in to see property lines and flood zones. Zoom out to see parks and public land."
+    assert tiles(a, "public") == []
+    a.view(*KNOX, 14)
+    got = wait_hits(a, "flood")
+    assert got and all(q(u)["size"] == "512,512" and q(u)["dpi"] == "96" for u in got)
+    assert a.text("#hint") == "Zoom out to see parks and public land." and tiles(a, "public") == []
+    a.view(*KNOX, 11)
+    assert wait_hits(a, "public") and a.text("#hint") == "Zoom in to see flood zones."
+    assert a.errors == [] and a.csp() == []
