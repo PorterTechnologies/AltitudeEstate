@@ -210,7 +210,10 @@ def test_O11_every_feature_at_once_loads_from_each_service_with_credits(open_app
     for oid in IDS:
         toggle(a, oid)
     for oid in IDS:
-        assert wait_hits(a, oid), oid
+        if oid != "public":                  # public land stops at zoom 11 (O13), so it is checked further out
+            assert wait_hits(a, oid), oid
+    a.view(*KNOX, 11, idle=False)
+    assert wait_hits(a, "public")
     credits = a.text(".leaflet-control-attribution")
     for c in ["U.S. Census Bureau TIGERweb", "USGS National Hydrography Dataset", "USGS Quaternary Fault and Fold Database",
               "USDA Forest Service", "USGS PAD-US 3.0", "FEMA National Flood Hazard Layer"]:
